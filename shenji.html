@@ -1,0 +1,769 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>智能审计系统</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#1a56db',
+                        secondary: '#6b7280',
+                        success: '#10b981',
+                        warning: '#f59e0b',
+                        danger: '#ef4444',
+                        info: '#3b82f6',
+                        light: '#f3f4f6',
+                        dark: '#111827'
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif']
+                    }
+                }
+            }
+        }
+    </script>
+    <style type="text/tailwindcss">
+        @layer utilities {
+            .glass-effect {
+                background: rgba(255, 255, 255, 0.1);
+                backdrop-filter: blur(10px);
+                border: 1px solid rgba(255, 255, 255, 0.2);
+            }
+            .btn-primary {
+                @apply bg-primary hover:bg-primary/90 text-white px-6 py-3 rounded-lg transition-all duration-300 transform hover:scale-105 hover:shadow-lg;
+            }
+            .btn-secondary {
+                @apply bg-secondary hover:bg-secondary/90 text-white px-6 py-3 rounded-lg transition-all duration-300;
+            }
+            .card {
+                @apply bg-white rounded-xl shadow-lg p-6 transition-all duration-300 hover:shadow-xl;
+            }
+            .input-field {
+                @apply w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent transition-all duration-300;
+            }
+            .sidebar-item {
+                @apply flex items-center gap-3 px-4 py-3 rounded-lg transition-all duration-300 hover:bg-primary/10 cursor-pointer;
+            }
+            .sidebar-item.active {
+                @apply bg-primary text-white;
+            }
+        }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+    <!-- 登录界面 -->
+    <div id="login-page" class="min-h-screen flex items-center justify-center bg-gradient-to-br from-primary/20 to-info/30 p-4">
+        <div class="w-full max-w-md">
+            <div class="card glass-effect bg-white/90">
+                <div class="text-center mb-8">
+                    <div class="w-20 h-20 bg-primary/10 rounded-full flex items-center justify-center mx-auto mb-4">
+                        <i class="fa fa-shield text-4xl text-primary"></i>
+                    </div>
+                    <h1 class="text-3xl font-bold text-gray-800">智能审计系统</h1>
+                    <p class="text-gray-600 mt-2">请输入管理员密钥登录</p>
+                </div>
+                <form id="login-form" class="space-y-6">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">管理员密钥</label>
+                        <input type="password" id="admin-key" class="input-field" placeholder="请输入管理员密钥" required>
+                    </div>
+                    <button type="submit" class="btn-primary w-full">
+                        <i class="fa fa-lock mr-2"></i>安全登录
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- 项目目录界面 -->
+    <div id="project-list-page" class="hidden min-h-screen bg-gray-50">
+        <div class="container mx-auto px-4 py-8">
+            <div class="flex items-center justify-between mb-8">
+                <div>
+                    <h1 class="text-3xl font-bold text-gray-800">项目目录</h1>
+                    <p class="text-gray-600">选择要审计的项目</p>
+                </div>
+                <button id="logout-btn" class="btn-secondary">
+                    <i class="fa fa-sign-out mr-2"></i>退出登录
+                </button>
+            </div>
+            
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6" id="project-list">
+                <!-- 项目卡片将通过JS动态生成 -->
+            </div>
+        </div>
+    </div>
+
+    <!-- 项目密码验证界面 -->
+    <div id="project-password-page" class="hidden min-h-screen flex items-center justify-center bg-gray-50 p-4">
+        <div class="w-full max-w-md">
+            <div class="card">
+                <div class="text-center mb-6">
+                    <h2 class="text-2xl font-bold text-gray-800">项目验证</h2>
+                    <p class="text-gray-600 mt-2" id="project-name-display"></p>
+                </div>
+                <form id="project-password-form" class="space-y-6">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">项目密码</label>
+                        <input type="password" id="project-password" class="input-field" placeholder="请输入项目密码" required>
+                    </div>
+                    <div class="flex gap-4">
+                        <button type="button" onclick="showPage('project-list-page')" class="btn-secondary flex-1">
+                            <i class="fa fa-arrow-left mr-2"></i>返回
+                        </button>
+                        <button type="submit" class="btn-primary flex-1">
+                            <i class="fa fa-key mr-2"></i>验证进入
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- 项目主界面 -->
+    <div id="project-main-page" class="hidden min-h-screen bg-gray-50">
+        <div class="flex h-screen">
+            <!-- 侧边栏 -->
+            <aside class="w-64 bg-white shadow-lg p-4">
+                <div class="text-center mb-8 relative">
+                    <button onclick="showPage('project-list-page')" class="absolute left-0 top-1/2 transform -translate-y-1/2 text-gray-600 hover:text-primary transition-colors">
+                        <i class="fa fa-arrow-left text-xl"></i>
+                    </button>
+                    <h3 class="font-bold text-gray-800" id="sidebar-project-name"></h3>
+                    <p class="text-sm text-gray-600">审计项目</p>
+                </div>
+                
+                <nav class="space-y-2">
+                    <div class="sidebar-item active" data-section="document-categories">
+                        <i class="fa fa-folder-open"></i>
+                        <span>文档分类</span>
+                    </div>
+                    <div class="sidebar-item" data-section="project-database">
+                        <i class="fa fa-database"></i>
+                        <span>项目数据库</span>
+                    </div>
+                    <div class="sidebar-item" data-section="ai-classification">
+                        <i class="fa fa-robot"></i>
+                        <span>AI智能分类</span>
+                    </div>
+                    <div class="sidebar-item" data-section="workflows">
+                        <i class="fa fa-sitemap"></i>
+                        <span>审计工作流</span>
+                    </div>
+                    <div class="sidebar-item" data-section="audit-report">
+                        <i class="fa fa-file-text"></i>
+                        <span>审计底稿</span>
+                    </div>
+                </nav>
+
+                <div class="absolute bottom-4 left-4">
+                    <button id="back-to-projects" class="flex items-center gap-2 text-gray-600 hover:text-primary transition-colors">
+                        <i class="fa fa-arrow-left"></i>
+                        <span>返回上一步</span>
+                    </button>
+                </div>
+            </aside>
+
+            <!-- 主内容区域 -->
+            <main class="flex-1 p-6 overflow-y-auto">
+                <!-- 文档分类模块 -->
+                <div id="document-categories-section" class="section-content">
+                    <h2 class="text-2xl font-bold text-gray-800 mb-6">文档分类管理</h2>
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                        <div class="card">
+                            <div class="flex items-center gap-4 mb-4">
+                                <div class="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center">
+                                    <i class="fa fa-building text-blue-600 text-xl"></i>
+                                </div>
+                                <div>
+                                    <h3 class="font-bold text-gray-800">基础资料类</h3>
+                                    <p class="text-sm text-gray-600">客户主体与背景信息</p>
+                                </div>
+                            </div>
+                            <button class="btn-primary w-full" onclick="showDocumentUpload('基础资料类')">
+                                <i class="fa fa-upload mr-2"></i>上传文档
+                            </button>
+                        </div>
+
+                        <div class="card">
+                            <div class="flex items-center gap-4 mb-4">
+                                <div class="w-12 h-12 bg-green-100 rounded-lg flex items-center justify-center">
+                                    <i class="fa fa-exchange text-green-600 text-xl"></i>
+                                </div>
+                                <div>
+                                    <h3 class="font-bold text-gray-800">业务交易类</h3>
+                                    <p class="text-sm text-gray-600">企业经营活动的原始记录</p>
+                                </div>
+                            </div>
+                            <button class="btn-primary w-full" onclick="showDocumentUpload('业务交易类')">
+                                <i class="fa fa-upload mr-2"></i>上传文档
+                            </button>
+                        </div>
+
+                        <div class="card">
+                            <div class="flex items-center gap-4 mb-4">
+                                <div class="w-12 h-12 bg-purple-100 rounded-lg flex items-center justify-center">
+                                    <i class="fa fa-calculator text-purple-600 text-xl"></i>
+                                </div>
+                                <div>
+                                    <h3 class="font-bold text-gray-800">财务核算类</h3>
+                                    <p class="text-sm text-gray-600">会计处理的直接依据</p>
+                                </div>
+                            </div>
+                            <button class="btn-primary w-full" onclick="showDocumentUpload('财务核算类')">
+                                <i class="fa fa-upload mr-2"></i>上传文档
+                            </button>
+                        </div>
+
+                        <div class="card">
+                            <div class="flex items-center gap-4 mb-4">
+                                <div class="w-12 h-12 bg-yellow-100 rounded-lg flex items-center justify-center">
+                                    <i class="fa fa-certificate text-yellow-600 text-xl"></i>
+                                </div>
+                                <div>
+                                    <h3 class="font-bold text-gray-800">合规证明类</h3>
+                                    <p class="text-sm text-gray-600">外部监管与法律要求</p>
+                                </div>
+                            </div>
+                            <button class="btn-primary w-full" onclick="showDocumentUpload('合规证明类')">
+                                <i class="fa fa-upload mr-2"></i>上传文档
+                            </button>
+                        </div>
+
+                        <div class="card">
+                            <div class="flex items-center gap-4 mb-4">
+                                <div class="w-12 h-12 bg-red-100 rounded-lg flex items-center justify-center">
+                                    <i class="fa fa-paperclip text-red-600 text-xl"></i>
+                                </div>
+                                <div>
+                                    <h3 class="font-bold text-gray-800">其他辅助类</h3>
+                                    <p class="text-sm text-gray-600">补充验证或背景支持</p>
+                                </div>
+                            </div>
+                            <button class="btn-primary w-full" onclick="showDocumentUpload('其他辅助类')">
+                                <i class="fa fa-upload mr-2"></i>上传文档
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 项目数据库模块 -->
+                <div id="project-database-section" class="section-content hidden">
+                    <h2 class="text-2xl font-bold text-gray-800 mb-6">项目数据库</h2>
+                    <div class="card">
+                        <div class="flex items-center justify-between mb-4">
+                            <h3 class="font-bold text-gray-800">项目数据管理</h3>
+                            <button class="btn-primary">
+                                <i class="fa fa-plus mr-2"></i>添加数据
+                            </button>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left">
+                                <thead class="bg-gray-100">
+                                    <tr>
+                                        <th class="px-4 py-3">数据名称</th>
+                                        <th class="px-4 py-3">数据类型</th>
+                                        <th class="px-4 py-3">上传时间</th>
+                                        <th class="px-4 py-3">操作</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="database-table-body">
+                                    <!-- 数据库记录将通过JS动态生成 -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- AI智能分类模块 -->
+                <div id="ai-classification-section" class="section-content hidden">
+                    <h2 class="text-2xl font-bold text-gray-800 mb-6">AI智能分类</h2>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div class="card">
+                            <h3 class="font-bold text-gray-800 mb-4">AI自动分类</h3>
+                            <div class="space-y-4">
+                                <div class="flex items-center justify-between">
+                                    <span class="text-gray-700">图片识别AI</span>
+                                    <span class="text-green-600 font-medium">● 运行中</span>
+                                </div>
+                                <div class="flex items-center justify-between">
+                                    <span class="text-gray-700">文件识别AI</span>
+                                    <span class="text-green-600 font-medium">● 运行中</span>
+                                </div>
+                                <button class="btn-primary w-full" onclick="startAIClassification()">
+                                    <i class="fa fa-play mr-2"></i>开始智能分类
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <h3 class="font-bold text-gray-800 mb-4">分类结果</h3>
+                            <div class="space-y-3">
+                                <div class="flex items-center justify-between">
+                                    <span class="text-gray-700">AI已分类</span>
+                                    <span class="bg-green-100 text-green-800 px-3 py-1 rounded-full text-sm">12个文件</span>
+                                </div>
+                                <div class="flex items-center justify-between">
+                                    <span class="text-gray-700">待人工审核</span>
+                                    <span class="bg-yellow-100 text-yellow-800 px-3 py-1 rounded-full text-sm">3个文件</span>
+                                </div>
+                                <button class="btn-secondary w-full" onclick="showManualReview()">
+                                    <i class="fa fa-users mr-2"></i>人工审核
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 审计工作流模块 -->
+                <div id="workflows-section" class="section-content hidden">
+                    <h2 class="text-2xl font-bold text-gray-800 mb-6">审计工作流</h2>
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                        <div class="card">
+                            <div class="flex items-center gap-3 mb-4">
+                                <div class="w-10 h-10 bg-blue-100 rounded-lg flex items-center justify-center">
+                                    <i class="fa fa-list text-blue-600"></i>
+                                </div>
+                                <h3 class="font-bold text-gray-800">销售循环审计</h3>
+                            </div>
+                            <p class="text-gray-600 text-sm mb-4">针对企业销售环节的完整性、准确性进行审计</p>
+                            <button class="btn-primary w-full" onclick="startWorkflow('销售循环审计')">
+                                <i class="fa fa-play mr-2"></i>开始工作流
+                            </button>
+                        </div>
+
+                        <div class="card">
+                            <div class="flex items-center gap-3 mb-4">
+                                <div class="w-10 h-10 bg-green-100 rounded-lg flex items-center justify-center">
+                                    <i class="fa fa-shopping-cart text-green-600"></i>
+                                </div>
+                                <h3 class="font-bold text-gray-800">采购循环审计</h3>
+                            </div>
+                            <p class="text-gray-600 text-sm mb-4">验证采购活动的真实性、合规性和效益性</p>
+                            <button class="btn-primary w-full" onclick="startWorkflow('采购循环审计')">
+                                <i class="fa fa-play mr-2"></i>开始工作流
+                            </button>
+                        </div>
+
+                        <div class="card">
+                            <div class="flex items-center gap-3 mb-4">
+                                <div class="w-10 h-10 bg-purple-100 rounded-lg flex items-center justify-center">
+                                    <i class="fa fa-money text-purple-600"></i>
+                                </div>
+                                <h3 class="font-bold text-gray-800">货币资金审计</h3>
+                            </div>
+                            <p class="text-gray-600 text-sm mb-4">检查货币资金的安全性和完整性</p>
+                            <button class="btn-primary w-full" onclick="startWorkflow('货币资金审计')">
+                                <i class="fa fa-play mr-2"></i>开始工作流
+                            </button>
+                        </div>
+
+                        <div class="card">
+                            <div class="flex items-center gap-3 mb-4">
+                                <div class="w-10 h-10 bg-yellow-100 rounded-lg flex items-center justify-center">
+                                    <i class="fa fa-cogs text-yellow-600"></i>
+                                </div>
+                                <h3 class="font-bold text-gray-800">自定义工作流</h3>
+                            </div>
+                            <p class="text-gray-600 text-sm mb-4">根据项目需求创建个性化审计流程</p>
+                            <button class="btn-primary w-full" onclick="createCustomWorkflow()">
+                                <i class="fa fa-plus mr-2"></i>创建工作流
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 审计底稿模块 -->
+                <div id="audit-report-section" class="section-content hidden">
+                    <h2 class="text-2xl font-bold text-gray-800 mb-6">审计底稿生成</h2>
+                    <div class="card">
+                        <h3 class="font-bold text-gray-800 mb-4">审计底稿配置</h3>
+                        <div class="space-y-4 mb-6">
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">底稿模板</label>
+                                <select class="input-field">
+                                    <option>标准审计底稿模板</option>
+                                    <option>专项审计模板</option>
+                                    <option>自定义模板</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">包含内容</label>
+                                <div class="space-y-2">
+                                    <label class="flex items-center gap-2">
+                                        <input type="checkbox" class="w-4 h-4 text-primary" checked>
+                                        <span class="text-gray-700">基础资料摘要</span>
+                                    </label>
+                                    <label class="flex items-center gap-2">
+                                        <input type="checkbox" class="w-4 h-4 text-primary" checked>
+                                        <span class="text-gray-700">业务交易分析</span>
+                                    </label>
+                                    <label class="flex items-center gap-2">
+                                        <input type="checkbox" class="w-4 h-4 text-primary" checked>
+                                        <span class="text-gray-700">财务核算验证</span>
+                                    </label>
+                                    <label class="flex items-center gap-2">
+                                        <input type="checkbox" class="w-4 h-4 text-primary" checked>
+                                        <span class="text-gray-700">合规性检查</span>
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+                        <button class="btn-primary w-full" onclick="generateAuditReport()">
+                            <i class="fa fa-file-pdf-o mr-2"></i>生成审计底稿
+                        </button>
+                    </div>
+                </div>
+            </main>
+        </div>
+    </div>
+
+    <!-- 文档上传弹窗 -->
+    <div id="upload-modal" class="fixed inset-0 bg-black/50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-xl p-6 w-full max-w-2xl">
+            <div class="flex items-center justify-between mb-6">
+                <h3 class="text-xl font-bold text-gray-800" id="upload-modal-title">上传文档</h3>
+                <button onclick="hideDocumentUpload()" class="text-gray-500 hover:text-gray-700">
+                    <i class="fa fa-times text-xl"></i>
+                </button>
+            </div>
+            <form id="upload-form" class="space-y-4">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">文档名称</label>
+                    <input type="text" class="input-field" placeholder="请输入文档名称" required>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">文件上传</label>
+                    <div class="border-2 border-dashed border-gray-300 rounded-lg p-6 text-center hover:border-primary transition-colors cursor-pointer">
+                        <i class="fa fa-cloud-upload text-4xl text-gray-400 mb-2"></i>
+                        <p class="text-gray-600">点击或拖拽文件到此处上传</p>
+                        <p class="text-sm text-gray-500 mt-1">支持 PDF、Word、Excel、图片等格式</p>
+                        <input type="file" class="hidden" multiple>
+                    </div>
+                </div>
+                <div class="flex gap-4">
+                    <button type="button" onclick="hideDocumentUpload()" class="btn-secondary flex-1">取消</button>
+                    <button type="submit" class="btn-primary flex-1">
+                        <i class="fa fa-upload mr-2"></i>确认上传
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        // 模拟数据
+        const mockProjects = [
+            { id: 1, name: '科技公司年度审计', password: '123456', progress: 65 },
+            { id: 2, name: '制造业财务核查', password: 'abc123', progress: 40 },
+            { id: 3, name: '房地产项目审计', password: 'audit2024', progress: 80 },
+            { id: 4, name: '金融机构合规检查', password: 'finance2024', progress: 30 }
+        ];
+
+        const mockDatabase = [
+            { id: 1, name: '客户基本信息表', type: 'Excel', time: '2024-01-15' },
+            { id: 2, name: '财务报表2023', type: 'PDF', time: '2024-01-10' },
+            { id: 3, name: '销售合同汇总', type: 'Word', time: '2024-01-08' }
+        ];
+
+        let currentProject = null;
+        let currentSection = 'document-categories';
+
+        // 页面切换逻辑
+        function showPage(pageId) {
+            document.querySelectorAll('[id$="-page"]').forEach(page => {
+                page.classList.add('hidden');
+            });
+            document.getElementById(pageId).classList.remove('hidden');
+        }
+
+        // 显示指定部分
+        function showSection(sectionId) {
+            document.querySelectorAll('.section-content').forEach(section => {
+                section.classList.add('hidden');
+            });
+            document.getElementById(sectionId + '-section').classList.remove('hidden');
+            
+            document.querySelectorAll('.sidebar-item').forEach(item => {
+                item.classList.remove('active');
+            });
+            document.querySelector(`[data-section="${sectionId}"]`).classList.add('active');
+            
+            currentSection = sectionId;
+        }
+
+        // 登录验证
+        document.getElementById('login-form').addEventListener('submit', function(e) {
+            e.preventDefault();
+            const adminKey = document.getElementById('admin-key').value;
+            
+            if (adminKey === 'admin123') {
+                showPage('project-list-page');
+                renderProjectList();
+            } else {
+                // 显示更友好的错误提示
+                const errorDiv = document.createElement('div');
+                errorDiv.className = 'fixed top-4 right-4 bg-danger text-white px-6 py-3 rounded-lg shadow-lg z-50 flex items-center gap-3 animate-fade-in-out';
+                errorDiv.innerHTML = `
+                    <i class="fa fa-exclamation-circle text-xl"></i>
+                    <span>管理员密钥错误，请重新输入！</span>
+                `;
+                document.body.appendChild(errorDiv);
+                
+                // 添加CSS动画
+                const style = document.createElement('style');
+                style.textContent = `
+                    @keyframes fadeInOut {
+                        0% { opacity: 0; transform: translateY(-20px); }
+                        10% { opacity: 1; transform: translateY(0); }
+                        90% { opacity: 1; transform: translateY(0); }
+                        100% { opacity: 0; transform: translateY(-20px); }
+                    }
+                    .animate-fade-in-out {
+                        animation: fadeInOut 3s ease-in-out forwards;
+                    }
+                `;
+                document.head.appendChild(style);
+                
+                // 3秒后移除错误提示
+                setTimeout(() => {
+                    errorDiv.remove();
+                    style.remove();
+                }, 3000);
+                
+                // 清空密码输入框
+                document.getElementById('admin-key').value = '';
+                document.getElementById('admin-key').focus();
+            }
+        });
+
+        // 渲染项目列表
+        function renderProjectList() {
+            const projectList = document.getElementById('project-list');
+            projectList.innerHTML = mockProjects.map(project => `
+                <div class="card cursor-pointer hover:scale-105 transition-transform" onclick="showProjectPassword(${project.id})">
+                    <div class="flex items-center justify-between mb-4">
+                        <h3 class="font-bold text-gray-800">${project.name}</h3>
+                        <span class="bg-primary/10 text-primary px-3 py-1 rounded-full text-sm">${project.progress}%</span>
+                    </div>
+                    <div class="w-full bg-gray-200 rounded-full h-2 mb-4">
+                        <div class="bg-primary h-2 rounded-full" style="width: ${project.progress}%"></div>
+                    </div>
+                    <div class="flex items-center justify-between text-sm text-gray-600">
+                        <span><i class="fa fa-file-text-o mr-1"></i> 审计项目</span>
+                        <span><i class="fa fa-clock-o mr-1"></i> 进行中</span>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        // 显示项目密码验证
+        function showProjectPassword(projectId) {
+            currentProject = mockProjects.find(p => p.id === projectId);
+            document.getElementById('project-name-display').textContent = `正在验证项目：${currentProject.name}`;
+            showPage('project-password-page');
+        }
+
+        // 项目密码验证
+        document.getElementById('project-password-form').addEventListener('submit', function(e) {
+            e.preventDefault();
+            const password = document.getElementById('project-password').value;
+            
+            if (password === currentProject.password) {
+                document.getElementById('sidebar-project-name').textContent = currentProject.name;
+                showPage('project-main-page');
+                showSection('document-categories');
+                renderDatabase();
+            } else {
+                // 显示更友好的错误提示
+                const errorDiv = document.createElement('div');
+                errorDiv.className = 'fixed top-4 right-4 bg-danger text-white px-6 py-3 rounded-lg shadow-lg z-50 flex items-center gap-3 animate-fade-in-out';
+                errorDiv.innerHTML = `
+                    <i class="fa fa-exclamation-circle text-xl"></i>
+                    <span>项目密码错误，请重新输入！</span>
+                `;
+                document.body.appendChild(errorDiv);
+                
+                // 添加CSS动画
+                const style = document.createElement('style');
+                style.textContent = `
+                    @keyframes fadeInOut {
+                        0% { opacity: 0; transform: translateY(-20px); }
+                        10% { opacity: 1; transform: translateY(0); }
+                        90% { opacity: 1; transform: translateY(0); }
+                        100% { opacity: 0; transform: translateY(-20px); }
+                    }
+                    .animate-fade-in-out {
+                        animation: fadeInOut 3s ease-in-out forwards;
+                    }
+                `;
+                document.head.appendChild(style);
+                
+                // 3秒后移除错误提示
+                setTimeout(() => {
+                    errorDiv.remove();
+                    style.remove();
+                }, 3000);
+                
+                // 清空密码输入框
+                document.getElementById('project-password').value = '';
+                document.getElementById('project-password').focus();
+            }
+        });
+
+        // 渲染数据库
+        function renderDatabase() {
+            const tbody = document.getElementById('database-table-body');
+            tbody.innerHTML = mockDatabase.map(item => `
+                <tr class="border-b hover:bg-gray-50">
+                    <td class="px-4 py-3">${item.name}</td>
+                    <td class="px-4 py-3">${item.type}</td>
+                    <td class="px-4 py-3">${item.time}</td>
+                    <td class="px-4 py-3">
+                        <button class="text-primary hover:text-primary/80 mr-3">
+                            <i class="fa fa-download"></i>
+                        </button>
+                        <button class="text-danger hover:text-danger/80">
+                            <i class="fa fa-trash"></i>
+                        </button>
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        // 显示文档上传弹窗
+        function showDocumentUpload(category) {
+            document.getElementById('upload-modal-title').textContent = `上传${category}文档`;
+            document.getElementById('upload-modal').classList.remove('hidden');
+            document.getElementById('upload-modal').classList.add('flex');
+        }
+
+        // 隐藏文档上传弹窗
+        function hideDocumentUpload() {
+            document.getElementById('upload-modal').classList.add('hidden');
+            document.getElementById('upload-modal').classList.remove('flex');
+        }
+
+        // 侧边栏导航
+        document.querySelectorAll('.sidebar-item').forEach(item => {
+            item.addEventListener('click', function() {
+                const section = this.dataset.section;
+                showSection(section);
+            });
+        });
+
+        // 返回项目列表
+        document.getElementById('back-to-projects').addEventListener('click', function() {
+            showPage('project-list-page');
+            currentProject = null;
+        });
+
+        // 退出登录
+        document.getElementById('logout-btn').addEventListener('click', function() {
+            showPage('login-page');
+            document.getElementById('login-form').reset();
+        });
+
+        // AI分类功能
+        function startAIClassification() {
+            alert('AI智能分类已开始，请稍候...');
+            setTimeout(() => {
+                alert('AI分类完成！');
+            }, 2000);
+        }
+
+        function showManualReview() {
+            alert('正在打开人工审核界面...');
+        }
+
+        // 工作流功能
+        function startWorkflow(workflowName) {
+            alert(`正在启动${workflowName}工作流...`);
+        }
+
+        function createCustomWorkflow() {
+            alert('正在打开自定义工作流创建界面...');
+        }
+
+        // 审计底稿生成
+        function generateAuditReport() {
+            alert('正在生成审计底稿，请稍候...');
+            setTimeout(() => {
+                alert('审计底稿生成成功！');
+            }, 3000);
+        }
+
+        // 文档上传
+        document.getElementById('upload-form').addEventListener('submit', function(e) {
+            e.preventDefault();
+            alert('文档上传成功！');
+            hideDocumentUpload();
+        });
+
+        // 文件上传区域交互
+        const uploadArea = document.querySelector('.border-dashed');
+        const fileInput = uploadArea.querySelector('input[type="file"]');
+
+        uploadArea.addEventListener('click', function() {
+            fileInput.click();
+        });
+
+        uploadArea.addEventListener('dragover', function(e) {
+            e.preventDefault();
+            this.classList.add('border-primary');
+        });
+
+        uploadArea.addEventListener('dragleave', function() {
+            this.classList.remove('border-primary');
+        });
+
+        uploadArea.addEventListener('drop', function(e) {
+            e.preventDefault();
+            this.classList.remove('border-primary');
+            const files = e.dataTransfer.files;
+            if (files.length > 0) {
+                alert(`已选择 ${files.length} 个文件`);
+            }
+        });
+
+        fileInput.addEventListener('change', function() {
+            if (this.files.length > 0) {
+                alert(`已选择 ${this.files.length} 个文件`);
+            }
+        });
+
+        // 页面加载动画
+        window.addEventListener('load', function() {
+            gsap.from('#login-page .card', {
+                y: 50,
+                opacity: 0,
+                duration: 1,
+                ease: 'power3.out'
+            });
+        });
+
+        // 页面切换动画
+        function animatePageTransition(pageId) {
+            const page = document.getElementById(pageId);
+            gsap.from(page, {
+                opacity: 0,
+                duration: 0.5,
+                ease: 'power2.out'
+            });
+        }
+
+        // 重写showPage函数以包含动画
+        const originalShowPage = showPage;
+        showPage = function(pageId) {
+            originalShowPage(pageId);
+            animatePageTransition(pageId);
+        };
+    </script>
+</body>
+</html>
