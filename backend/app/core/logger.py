@@ -66,19 +66,8 @@ def configure_logging():
         level=logging.DEBUG if debug_mode else logging.INFO,
     )
     
-    # Suppress StatReload warnings from uvicorn (when watchfiles is not installed)
-    # This filter will suppress WARNING messages from uvicorn.error logger about StatReload
-    class StatReloadFilter(logging.Filter):
-        """Filter to suppress StatReload detection warnings"""
-        def filter(self, record):
-            # Suppress warnings about StatReload detecting changes
-            if "StatReload detected changes" in record.getMessage():
-                return False
-            return True
-    
-    # Apply filter to uvicorn.error logger
-    uvicorn_logger = logging.getLogger("uvicorn.error")
-    uvicorn_logger.addFilter(StatReloadFilter())
+    # Note: File watching reload warnings are handled by excluding unnecessary files
+    # in the uvicorn --reload-exclude configuration (see start_backend.bat/ps1)
 
 
 def get_logger(name: str = None) -> structlog.stdlib.BoundLogger:

@@ -67,8 +67,12 @@ Write-Host "Press Ctrl+C to stop the server" -ForegroundColor Yellow
 Write-Host ""
 
 # Start uvicorn with proper app module
-# 排除一些不必要的文件变化检测，减少重载警告
-python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000 --reload-exclude "*.pyc" --reload-exclude "__pycache__" --reload-exclude "*.pyo"
+# 彻底解决 WatchFiles 警告：只监控 app 目录下的 Python 文件
+# --reload-dir app: 只监控 app 目录，避免监控 storage、output 等目录导致的重载循环
+# --reload-exclude: 排除编译文件、日志、数据库、临时文件、数据文件等
+# --log-level info: 只显示 INFO 及以上级别
+# --no-access-log: 禁用访问日志，减少日志噪音
+python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000 --reload-dir app --reload-exclude "*.pyc" --reload-exclude "__pycache__" --reload-exclude "*.pyo" --reload-exclude "*.log" --reload-exclude "*.db" --reload-exclude "*.sqlite" --reload-exclude "*.sqlite3" --reload-exclude "*.tmp" --reload-exclude "*.swp" --reload-exclude "*.swo" --reload-exclude "*.bak" --reload-exclude "*.backup" --reload-exclude "*.parquet" --reload-exclude "*.xlsx" --reload-exclude "*.xls" --reload-exclude "*.csv" --log-level info --no-access-log
 
 if ($LASTEXITCODE -ne 0) {
     Write-Host ""

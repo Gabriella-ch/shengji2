@@ -68,6 +68,7 @@ export class FileUploadNode extends BaseNode {
 nodeRegistry.registerNode({
   type: 'FileUpload',
   title: '文件上传',
+  titleEn: 'File Upload',
   category: '票据处理',
   inputs: [],
   outputs: [
@@ -104,6 +105,7 @@ nodeRegistry.registerNode({
 nodeRegistry.registerNode({
   type: 'FileUploadNode',
   title: '文件上传',
+  titleEn: 'File Upload',
   category: '票据处理',
   // 严格按照后端INPUT_TYPES定义：required在前，optional在后
   inputs: [
@@ -151,6 +153,7 @@ export class PreprocessDocsNode extends BaseNode {
 nodeRegistry.registerNode({
   type: 'PreprocessDocs',
   title: '文档预处理',
+  titleEn: 'Document Preprocessing',
   category: '票据处理',
   inputs: [
     { name: 'raw_files', nameZh: '原始文件', type: 'Blob[]' }
@@ -169,6 +172,7 @@ export class OCRNode extends BaseNode {
 nodeRegistry.registerNode({
   type: 'OCR_TextRecognize',
   title: 'OCR 文字识别',
+  titleEn: 'OCR Text Recognition',
   category: '票据处理',
   inputs: [
     { name: 'preprocessed_docs', nameZh: '预处理文档', type: 'Document[]' }
@@ -187,6 +191,7 @@ export class DocumentParserNode extends BaseNode {
 nodeRegistry.registerNode({
   type: 'DocumentParser',
   title: '结构化解析',
+  titleEn: 'Structured Parsing',
   category: '票据分析',
   inputs: [
     { name: 'ocr_results', nameZh: 'OCR结果', type: 'OCRResult[]' },
@@ -206,6 +211,7 @@ export class RuleSetLoaderNode extends BaseNode {
 nodeRegistry.registerNode({
   type: 'RuleSetLoader',
   title: '审计规则加载',
+  titleEn: 'Audit Rule Loading',
   category: '审计配置',
   inputs: [], // 可以是配置输入
   outputs: [
@@ -225,6 +231,7 @@ export class ValidationNode extends BaseNode {
 nodeRegistry.registerNode({
   type: 'Validation',
   title: '规则校验与审计',
+  titleEn: 'Rule Validation and Audit',
   category: '审计校验',
   inputs: [
     { name: 'structured_vouchers', nameZh: '结构化凭证', type: 'Voucher[]' },
@@ -249,6 +256,7 @@ export class ManualReviewNode extends BaseNode {
 nodeRegistry.registerNode({
   type: 'ManualReview',
   title: '人工复核',
+  titleEn: 'Manual Review',
   category: '审计校验',
   inputs: [
     { name: 'invalid_vouchers', nameZh: '异常凭证', type: 'Voucher[]' },
@@ -271,6 +279,7 @@ export class ExportNode extends BaseNode {
 nodeRegistry.registerNode({
   type: 'ExportResults',
   title: '结果导出',
+  titleEn: 'Export Results',
   category: '审计输出',
   inputs: [
     { name: 'valid_vouchers', nameZh: '合规凭证', type: 'Voucher[]' },
@@ -291,6 +300,7 @@ export class ArchiveNode extends BaseNode {
 nodeRegistry.registerNode({
   type: 'ArchiveAuditRecord',
   title: '审计归档',
+  titleEn: 'Audit Archiving',
   category: '审计输出',
   inputs: [
     { name: 'exported_files', nameZh: '导出文件', type: 'File[]' },

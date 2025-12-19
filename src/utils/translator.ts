@@ -126,17 +126,21 @@ export class Translator {
       '审计输出': { zh: '审计输出', en: 'Audit Output' },
       '后续管理': { zh: '后续管理', en: 'Follow-up Management' },
       '数据清洗': { zh: '数据清洗', en: 'Data Cleaning' },
-      '数据可视化': { zh: '数据可视化', en: 'Data Visualization' },
+      '数据可视化': { zh: '数据可视化', en: 'Visualization' },
       '数据验证': { zh: '数据验证', en: 'Data Validation' },
       '数据校验': { zh: '数据校验', en: 'Data Validation' },
       '数据源': { zh: '数据源', en: 'Data Source' },
       '数据输出': { zh: '数据输出', en: 'Data Output' },
       '票据处理': { zh: '票据处理', en: 'Invoice Processing' },
+      '审计校验': { zh: '审计校验', en: 'Audit Validation' },
+      '审计配置': { zh: '审计配置', en: 'Audit Configuration' },
+      '高级功能': { zh: '高级功能', en: 'Script' },
       '分析': { zh: '分析', en: 'Analysis' },
       '输出': { zh: '输出', en: 'Output' },
       '通用': { zh: '通用', en: 'General' },
-  '未分类': { zh: '未分类', en: 'Uncategorized' },
-  // 新增（左侧节点库中出现的英文分类）
+      '工具': { zh: '工具', en: 'Tools' },
+      '未分类': { zh: '未分类', en: 'Uncategorized' },
+      // 新增（左侧节点库中出现的英文分类）
       'AUDIT': { zh: '审计', en: 'Audit' },
       'Audit': { zh: '审计', en: 'Audit' },
       'VISUALIZATION': { zh: '可视化', en: 'Visualization' },
@@ -145,8 +149,8 @@ export class Translator {
       'Viz': { zh: '可视化', en: 'Viz' },
       'SCRIPT': { zh: '脚本', en: 'Script' },
       'Script': { zh: '脚本', en: 'Script' },
-  'AI分析': { zh: 'AI分析', en: 'AI Analysis' },
-  '协同': { zh: '协同', en: 'Collaboration' }
+      'AI分析': { zh: 'AI分析', en: 'AI Analysis' },
+      '协同': { zh: '协同', en: 'Collaboration' }
     };
 
     const mapping = categoryMap[category] || (CATEGORY_MAP_EXTRA as any)[category];
@@ -172,6 +176,7 @@ export const CATEGORY_MAP_EXTRA: Record<string, { zh: string; en: string }> = {
   '数据可视化': { zh: '数据可视化', en: 'Data Visualization' },
   '票据处理': { zh: '票据处理', en: 'Invoice Processing' },
   '票据分析': { zh: '票据分析', en: 'Invoice Analysis' },
-  '高级功能': { zh: '高级功能', en: 'Advanced' }
+  '高级功能': { zh: '高级功能', en: 'Advanced' },
+  '工具': { zh: '工具', en: 'Tools' }
 };
 

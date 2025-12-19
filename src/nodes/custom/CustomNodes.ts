@@ -11,6 +11,7 @@ export class CustomScriptNode extends BaseNode {
 nodeRegistry.registerNode({
   type: 'CustomScript',
   title: '自定义脚本 (JS)',
+  titleEn: 'Custom Script (JS)',
   category: '高级功能',
   inputs: [
     { name: 'input', type: 'any' }

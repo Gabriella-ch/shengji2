@@ -13,6 +13,7 @@ from app.api.websocket import manager as ws_manager
 from app.core.data_manager import data_manager
 from app.core.config import settings
 from app.core.logger import get_logger
+from app.core.task_state import task_state_store
 
 logger = get_logger(__name__)
 
@@ -50,23 +51,41 @@ class PromptExecutor:
             graph_data: 图数据
             project_id: 项目 ID (可选，如果提供则输出保存到项目目录)
         """
+        # 幂等保护：如果该任务已完成或仍在运行，则直接返回
+        existing = task_state_store.get(prompt_id)
+        if existing and existing.status in ("running", "completed"):
+            logger.info(
+                "workflow_duplicate_ignored",
+                prompt_id=prompt_id,
+                existing_status=existing.status,
+                project_id=project_id or UNASSIGNED_PROJECT_ID,
+            )
+            return
+
+        # 标记为排队
+        task_state_store.mark_queued(prompt_id, project_id, client_id)
+
         async with self.semaphore:  # 限制并发执行数量
             logger.info("workflow_execution_started",
                        prompt_id=prompt_id,
-                       project_id=project_id or "temp",
+                       project_id=project_id or UNASSIGNED_PROJECT_ID,
                        active_tasks=settings.MAX_CONCURRENT_TASKS - self.semaphore._value)
             
             try:
+                # 标记为运行中
+                task_state_store.mark_running(prompt_id)
                 # 整个工作流执行添加超时保护
                 await asyncio.wait_for(
                     self._execute_graph_internal(prompt_id, client_id, graph_data, project_id),
                     timeout=settings.TASK_TIMEOUT_SECONDS
                 )
+                task_state_store.mark_finished(prompt_id, "completed")
             except asyncio.TimeoutError:
                 error_msg = f"Workflow execution timeout after {settings.TASK_TIMEOUT_SECONDS}s"
                 logger.error("workflow_timeout",
                             prompt_id=prompt_id,
                             timeout_seconds=settings.TASK_TIMEOUT_SECONDS)
+                task_state_store.mark_finished(prompt_id, "timeout", error=error_msg)
                 await ws_manager.send_personal_message({
                     "type": "execution_error",
                     "prompt_id": prompt_id,
@@ -78,6 +97,7 @@ class PromptExecutor:
                             prompt_id=prompt_id,
                             error=str(e),
                             exc_info=True)
+                task_state_store.mark_finished(prompt_id, "failed", error=error_msg)
                 await ws_manager.send_personal_message({
                     "type": "execution_error",
                     "prompt_id": prompt_id,
@@ -279,7 +299,7 @@ class PromptExecutor:
             output_dir = os.path.join(run_dir, "outputs")
             cache_dir = os.path.join(run_dir, "cache")
         else:
-            # 临时执行，使用旧的输出目录
+            # 未分配项目的执行，使用默认输出目录
             output_dir = "output"
             cache_dir = os.path.join("cache", prompt_id)
             os.makedirs(cache_dir, exist_ok=True)
@@ -402,7 +422,7 @@ class PromptExecutor:
                     filepath = os.path.join(output_dir, filename)
                     val.to_excel(filepath, index=False)
                     
-                    # 生成下载 URL (项目执行使用相对路径，临时执行使用 /output)
+                    # 生成下载 URL (项目执行使用相对路径，未分配项目使用 /output)
                     if project_id:
                         download_url = f"{settings.API_BASE_URL}/projects/{project_id}/runs/{prompt_id}/outputs/{filename}"
                     else:
@@ -429,7 +449,7 @@ class PromptExecutor:
 
         logger.info("workflow_execution_completed",
                    prompt_id=prompt_id,
-                   project_id=project_id or "temp")
+                   project_id=project_id or UNASSIGNED_PROJECT_ID)
         await ws_manager.send_personal_message({
             "type": "status", 
             "status": { "exec_info": { "queue_remaining": 0 } }

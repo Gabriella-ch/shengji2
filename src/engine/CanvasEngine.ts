@@ -30,6 +30,13 @@ export class CanvasEngine {
   private selectedNodeId: string | null = null; // 记录选中节点 ID
   private lastExecutionId: string | null = null; // 记录最后一次执行的 prompt_id
   
+  // 节点调整大小状态
+  private isResizing = false;
+  private resizingNode: BaseNode | null = null;
+  private resizeStartSize = { width: 0, height: 0 };
+  private resizeStartMousePos = { x: 0, y: 0 }; // 调整开始时的鼠标位置（世界坐标）
+  private hoverResizeHandle: BaseNode | null = null; // 鼠标悬停在调整手柄上的节点
+  
   private clientId: string; // Persistent Client ID
   private lastMoveEmitTime = 0; // Throttle for move events
 
@@ -55,6 +62,7 @@ export class CanvasEngine {
   public onLinkRemoved?: (linkId: string) => void; // 新增回调
   public onContextMenu?: (x: number, y: number) => void;
   public onNodeDocRequested?: (nodeType: string) => void; // 新增：节点文档请求回调
+  public onNodeNoteEditRequested?: (nodeId: string) => void; // 新增：WorkflowNote 节点编辑请求回调
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -81,6 +89,7 @@ export class CanvasEngine {
     this.canvas.addEventListener('mousedown', this.onMouseDown.bind(this));
     this.canvas.addEventListener('mousemove', this.onMouseMove.bind(this));
     this.canvas.addEventListener('mouseup', this.onMouseUp.bind(this));
+    this.canvas.addEventListener('dblclick', this.onDoubleClick.bind(this));
     this.canvas.addEventListener('wheel', this.onWheel.bind(this), { passive: false });
     this.canvas.addEventListener('contextmenu', this.onContextMenuEvent.bind(this));
     this.canvas.addEventListener('keydown', this.onKeyDown.bind(this));
@@ -98,6 +107,7 @@ export class CanvasEngine {
     this.canvas.removeEventListener('mousedown', this.onMouseDown.bind(this));
     this.canvas.removeEventListener('mousemove', this.onMouseMove.bind(this));
     this.canvas.removeEventListener('mouseup', this.onMouseUp.bind(this));
+    this.canvas.removeEventListener('dblclick', this.onDoubleClick.bind(this));
     this.canvas.removeEventListener('wheel', this.onWheel.bind(this));
     this.canvas.removeEventListener('contextmenu', this.onContextMenuEvent.bind(this));
     this.canvas.removeEventListener('keydown', this.onKeyDown.bind(this));
@@ -141,6 +151,19 @@ export class CanvasEngine {
            if (node) {
              node.status = 'completed';
              node.data['results'] = msg.output;
+             
+             // 对于结果节点，将输出结果存储到对应的字段中
+             if (node.type === 'SaveResult' || node.type === 'ExportReportResult') {
+               // 这些节点返回 result_info
+               if (msg.output && typeof msg.output === 'object' && !Array.isArray(msg.output)) {
+                 node.data['result_info'] = msg.output;
+               }
+             } else if (node.type === 'PreviewResult') {
+               // 预览节点返回 preview_data
+               if (msg.output && typeof msg.output === 'object' && !Array.isArray(msg.output)) {
+                 node.data['preview_data'] = msg.output;
+               }
+             }
              
              // 使用后端发送的has_dataframe_output信息，如果没有则回退到检查节点定义
              // 这样眼睛图标的显示就不会依赖后端连接状态，而是基于节点执行完成时的实际输出类型
@@ -372,15 +395,64 @@ export class CanvasEngine {
       }
     }
 
-    // 3. 检测节点点击 (拖拽 + 选中 + 文档)
+    // 3. 检测节点点击 (拖拽 + 选中 + 文档 + 调整大小)
+    // 优先检测调整手柄（必须在节点内部检测之前）
     for (let i = this.graph.nodes.length - 1; i >= 0; i--) {
       const node = this.graph.nodes[i] as unknown as BaseNode;
+      const { x, y } = node.position;
+      const { width, height } = node.size;
+      
+      // 检测调整手柄点击（右下角，仅对 WorkflowNote 节点）
+      // 参考 ComfyUI：调整手柄更大，更容易点击
+      // 只对选中的节点显示调整手柄
+      if (node.type === 'WorkflowNote' && node.id === this.selectedNodeId) {
+        const RESIZE_HANDLE_SIZE = 20; // 增大调整手柄尺寸
+        const resizeHandleX = x + width;
+        const resizeHandleY = y + height;
+        
+        // 使用更精确的检测区域（参考 ComfyUI：使用对角线距离）
+        const distToCorner = Math.hypot(
+          worldPos.x - resizeHandleX,
+          worldPos.y - resizeHandleY
+        );
+        const isResizeHandle = distToCorner <= RESIZE_HANDLE_SIZE;
+        
+        if (isResizeHandle) {
+          e.preventDefault(); // 阻止默认行为
+          e.stopPropagation(); // 阻止事件冒泡
+          
+          // 开始调整大小（参考 ComfyUI：保存开始时的鼠标位置和节点尺寸）
+          this.isResizing = true;
+          this.isDragging = false; // 确保不是拖拽状态
+          this.resizingNode = node;
+          this.resizeStartSize = { width: node.size.width, height: node.size.height };
+          this.resizeStartMousePos = { x: worldPos.x, y: worldPos.y }; // 保存世界坐标
+          this.selectedNodeId = node.id;
+          this.lastMousePos = { x: mouseX, y: mouseY };
+          
+          // 改变鼠标光标样式
+          this.canvas.style.cursor = 'nwse-resize';
+          
+          if (this.onNodeSelected) {
+            this.onNodeSelected(node.id);
+          }
+          return;
+        }
+      }
+    }
+    
+    // 4. 检测节点点击 (拖拽 + 选中 + 文档)
+    for (let i = this.graph.nodes.length - 1; i >= 0; i--) {
+      const node = this.graph.nodes[i] as unknown as BaseNode;
+      const { x, y } = node.position;
+      const { width, height } = node.size;
+      
       // 本地碰撞检测
       const isInside = (
-        worldPos.x >= node.position.x &&
-        worldPos.x <= node.position.x + node.size.width &&
-        worldPos.y >= node.position.y &&
-        worldPos.y <= node.position.y + node.size.height
+        worldPos.x >= x &&
+        worldPos.x <= x + width &&
+        worldPos.y >= y &&
+        worldPos.y <= y + height
       );
 
       if (isInside) {
@@ -392,8 +464,17 @@ export class CanvasEngine {
             return;
         }
 
+        // B. 检查双击 (编辑 WorkflowNote)
+        if (e.detail === 2 && node.type === 'WorkflowNote') {
+          if (this.onNodeNoteEditRequested) {
+            this.onNodeNoteEditRequested(node.id);
+          }
+          return;
+        }
+
         this.draggedNode = node;
         this.isDragging = true;
+        this.isResizing = false; // 确保不是调整大小状态
         this.selectedNodeId = node.id; // 更新选中状态
         this.lastMousePos = { x: mouseX, y: mouseY };
         // 移至顶层
@@ -417,6 +498,38 @@ export class CanvasEngine {
     // 点击空白处取消选中
     if (this.onNodeSelected) {
       this.onNodeSelected(null);
+    }
+  }
+
+  private onDoubleClick(e: MouseEvent) {
+    const rect = this.canvas.getBoundingClientRect();
+    const mouseX = e.clientX - rect.left;
+    const mouseY = e.clientY - rect.top;
+    
+    const worldPos = {
+      x: (mouseX - this.viewport.x) / this.viewport.scale,
+      y: (mouseY - this.viewport.y) / this.viewport.scale
+    };
+    
+    // 检测是否双击了 WorkflowNote 节点
+    for (let i = this.graph.nodes.length - 1; i >= 0; i--) {
+      const node = this.graph.nodes[i] as unknown as BaseNode;
+      if (node.type === 'WorkflowNote') {
+        const isInside = (
+          worldPos.x >= node.position.x &&
+          worldPos.x <= node.position.x + node.size.width &&
+          worldPos.y >= node.position.y &&
+          worldPos.y <= node.position.y + node.size.height
+        );
+        
+        if (isInside) {
+          // 触发编辑事件
+          if (this.onNodeNoteEditRequested) {
+            this.onNodeNoteEditRequested(node.id);
+          }
+          return;
+        }
+      }
     }
   }
 
@@ -473,6 +586,63 @@ export class CanvasEngine {
       }
     }
 
+    // 处理调整大小（优先级最高）
+    if (this.isResizing && this.resizingNode) {
+      // 计算鼠标移动距离（使用世界坐标，更准确）
+      const dx = worldPos.x - this.resizeStartMousePos.x;
+      const dy = worldPos.y - this.resizeStartMousePos.y;
+      
+      // 计算新尺寸（参考 ComfyUI：最小尺寸限制）
+      const MIN_WIDTH = 300;
+      const MIN_HEIGHT = 200;
+      const newWidth = Math.max(MIN_WIDTH, this.resizeStartSize.width + dx);
+      const newHeight = Math.max(MIN_HEIGHT, this.resizeStartSize.height + dy);
+      
+      this.resizingNode.size.width = newWidth;
+      this.resizingNode.size.height = newHeight;
+      
+      // 强制重绘
+      this.forceRender();
+      
+      this.lastMousePos = { x: mouseX, y: mouseY };
+      return;
+    }
+    
+    // 检测鼠标悬停在调整手柄上（用于改变光标样式）
+    let hoverResizeHandle: BaseNode | null = null;
+    if (!this.isResizing && !this.isDragging && !this.connecting.isConnecting) {
+      for (const node of this.graph.nodes) {
+        const baseNode = node as unknown as BaseNode;
+        if (baseNode.type === 'WorkflowNote' && node.id === this.selectedNodeId) {
+          const { x, y } = node.position;
+          const { width, height } = node.size;
+          const RESIZE_HANDLE_SIZE = 20;
+          const resizeHandleX = x + width;
+          const resizeHandleY = y + height;
+          
+          // 使用对角线距离检测（更精确）
+          const distToCorner = Math.hypot(
+            worldPos.x - resizeHandleX,
+            worldPos.y - resizeHandleY
+          );
+          
+          if (distToCorner <= RESIZE_HANDLE_SIZE) {
+            hoverResizeHandle = baseNode;
+            break;
+          }
+        }
+      }
+    }
+    
+    // 更新鼠标光标样式
+    if (hoverResizeHandle) {
+      this.canvas.style.cursor = 'nwse-resize';
+      this.hoverResizeHandle = hoverResizeHandle;
+    } else if (this.hoverResizeHandle) {
+      this.canvas.style.cursor = 'default';
+      this.hoverResizeHandle = null;
+    }
+
     if (!this.isDragging) return;
 
     const dx = mouseX - this.lastMousePos.x;
@@ -502,6 +672,13 @@ export class CanvasEngine {
   }
 
   private onMouseUp(e: MouseEvent) {
+    // 结束调整大小
+    if (this.isResizing) {
+      this.isResizing = false;
+      this.resizingNode = null;
+      return;
+    }
+    
     if (this.connecting.isConnecting && this.connecting.sourceNode) {
       // 优先使用吸附状态进行连接
       if (this.snapState.snappedNode && this.snapState.snappedSlot !== -1) {
@@ -810,6 +987,86 @@ export class CanvasEngine {
       const { x, y } = node.position;
       const { width, height } = node.size;
 
+      // WorkflowNote 节点特殊处理：完全自定义绘制（类似 ComfyUI 的 Note 节点）
+      if (node.type === 'WorkflowNote') {
+        // 调试日志（仅在开发环境）
+        if (import.meta.env.DEV) {
+          console.log(`[CanvasEngine] Drawing WorkflowNote node: ${node.id}, pos: (${x}, ${y}), size: ${width}x${height}, text: ${(baseNode.data['note_text'] || '').substring(0, 50)}...`);
+        }
+        
+        // 绘制阴影
+        ctx.shadowBlur = 10 * this.viewport.scale;
+        ctx.shadowOffsetX = 4 * this.viewport.scale;
+        ctx.shadowOffsetY = 4 * this.viewport.scale;
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.3)';
+        
+        // 绘制自定义内容（节点自己绘制背景和文本）
+        ctx.save();
+        ctx.translate(x, y);
+        try {
+          baseNode.draw(ctx);
+        } catch (error) {
+          console.error(`[CanvasEngine] Error drawing WorkflowNote node ${node.id}:`, error);
+          // 绘制错误占位符
+          ctx.fillStyle = '#ff0000';
+          ctx.fillRect(0, 0, width, height);
+          ctx.fillStyle = '#fff';
+          ctx.font = '12px Arial';
+          ctx.fillText('绘制错误', 10, 20);
+        }
+        ctx.restore();
+        
+        // 清除阴影
+        ctx.shadowColor = 'transparent';
+        
+        // 选中状态边框（在内容绘制之后）
+        if (node.id === this.selectedNodeId) {
+          ctx.strokeStyle = '#e67e22';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.roundRect(x, y, width, height, 6);
+          ctx.stroke();
+          
+          // 绘制调整手柄（右下角，参考 ComfyUI）
+          const RESIZE_HANDLE_SIZE = 20;
+          const handleX = x + width;
+          const handleY = y + height;
+          
+          // 绘制调整手柄背景（半透明）
+          ctx.fillStyle = 'rgba(230, 126, 34, 0.8)';
+          ctx.beginPath();
+          ctx.moveTo(handleX - RESIZE_HANDLE_SIZE, handleY);
+          ctx.lineTo(handleX, handleY - RESIZE_HANDLE_SIZE);
+          ctx.lineTo(handleX, handleY);
+          ctx.closePath();
+          ctx.fill();
+          
+          // 绘制调整手柄的边框（更明显）
+          ctx.strokeStyle = '#fff';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(handleX - RESIZE_HANDLE_SIZE, handleY);
+          ctx.lineTo(handleX, handleY - RESIZE_HANDLE_SIZE);
+          ctx.stroke();
+          
+          // 绘制调整手柄的指示线（参考 ComfyUI）
+          ctx.strokeStyle = '#fff';
+          ctx.lineWidth = 1;
+          const lineSpacing = 4;
+          for (let i = 1; i < 3; i++) {
+            const offset = i * lineSpacing;
+            ctx.beginPath();
+            ctx.moveTo(handleX - RESIZE_HANDLE_SIZE + offset, handleY);
+            ctx.lineTo(handleX, handleY - RESIZE_HANDLE_SIZE + offset);
+            ctx.stroke();
+          }
+        }
+        
+        // 不绘制端口和状态图标
+        continue; // 跳过后续的标准节点绘制
+      }
+
+      // 标准节点的绘制逻辑
       // 阴影 (根据状态改变颜色)
       ctx.shadowBlur = 10 * this.viewport.scale;
       ctx.shadowOffsetX = 4 * this.viewport.scale;
@@ -834,22 +1091,25 @@ export class CanvasEngine {
       ctx.shadowColor = 'transparent';
 
       // 标题栏
-      ctx.fillStyle = '#333';
-      // Error 状态标题栏变红
-      if (baseNode.status === 'error') ctx.fillStyle = '#c0392b';
-      
-      ctx.beginPath();
-      ctx.roundRect(x, y, width, BaseNode.TITLE_HEIGHT, [4, 4, 0, 0]); // 使用 BaseNode 定义的高度
-      ctx.fill();
+      {
+        // 标题栏
+        ctx.fillStyle = '#333';
+        // Error 状态标题栏变红
+        if (baseNode.status === 'error') ctx.fillStyle = '#c0392b';
+        
+        ctx.beginPath();
+        ctx.roundRect(x, y, width, BaseNode.TITLE_HEIGHT, [4, 4, 0, 0]); // 使用 BaseNode 定义的高度
+        ctx.fill();
 
-      // 标题文字
-      ctx.fillStyle = '#ccc';
-      ctx.font = '14px Arial'; // 稍微加大字体
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      if (node.type) {
-        const title = translator.translateNodeTitle(node.type);
-        ctx.fillText(title, x + 10, y + 16); // 调整文字垂直位置
+        // 标题文字
+        ctx.fillStyle = '#ccc';
+        ctx.font = '14px Arial'; // 稍微加大字体
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        if (node.type) {
+          const title = translator.translateNodeTitle(node.type);
+          ctx.fillText(title, x + 10, y + 16); // 调整文字垂直位置
+        }
       }
       
       // 状态图标 (右上角)
@@ -996,8 +1256,10 @@ export class CanvasEngine {
       baseNode.draw(ctx);
       ctx.restore();
 
-      // 绘制端口
-      this.drawPorts(baseNode);
+      // 绘制端口（WorkflowNote 节点无端口）
+      if (node.type !== 'WorkflowNote') {
+        this.drawPorts(baseNode);
+      }
     }
   }
 

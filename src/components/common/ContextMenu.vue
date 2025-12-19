@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { nodeRegistry, NodeDefinition } from '@/core/registry/NodeRegistry';
+import { translator } from '@/utils/translator';
+import { useLanguageStore } from '@/store/useLanguageStore';
 
 const props = defineProps<{
   visible: boolean;
@@ -13,22 +15,37 @@ const emit = defineEmits<{
 }>();
 
 const menuRef = ref<HTMLElement | null>(null);
+const languageStore = useLanguageStore();
 
-// 获取按类别分组的节点定义
+// 获取按类别分组的节点定义（响应语言变化）
 const categorizedNodes = computed(() => {
+  // 读取 languageStore.language 以确保响应式依赖
+  const currentLang = languageStore.language;
+  // 确保 translator 语言与 languageStore 同步
+  translator.setLanguage(currentLang);
+  
   const definitions = nodeRegistry.getAllDefinitions();
   const groups: Record<string, NodeDefinition[]> = {};
   
   definitions.forEach(def => {
     const category = def.category || '其他';
-    if (!groups[category]) {
-      groups[category] = [];
+    const translatedCategory = translator.translateCategory(category);
+    if (!groups[translatedCategory]) {
+      groups[translatedCategory] = [];
     }
-    groups[category].push(def);
+    groups[translatedCategory].push(def);
   });
   
   return groups;
 });
+
+// 翻译节点标题（响应语言变化）
+function getTranslatedNodeTitle(nodeType: string): string {
+  // 每次调用时都同步语言状态并读取 languageStore.language 以确保响应式
+  const currentLang = languageStore.language;
+  translator.setLanguage(currentLang);
+  return translator.translateNodeTitle(nodeType);
+}
 
 // 点击外部关闭
 const handleClickOutside = (e: MouseEvent) => {
@@ -58,18 +75,20 @@ function handleAddNode(type: string) {
     class="context-menu" 
     :style="{ top: `${position.y}px`, left: `${position.x}px` }"
   >
+    <!-- 隐藏的响应式依赖，确保语言变化时重新渲染 -->
+    <span style="display: none;">{{ languageStore.language }}</span>
     <div class="menu-header">添加节点</div>
     
     <div class="menu-content">
-      <div v-for="(nodes, category) in categorizedNodes" :key="category" class="menu-group">
+      <div v-for="(nodes, category) in categorizedNodes" :key="`${category}-${languageStore.language}`" class="menu-group">
         <div class="group-title">{{ category }}</div>
         <div 
           v-for="node in nodes" 
-          :key="node.type" 
+          :key="`${node.type}-${languageStore.language}`" 
           class="menu-item"
           @click="handleAddNode(node.type)"
         >
-          {{ node.title }}
+          {{ getTranslatedNodeTitle(node.type) }}
         </div>
       </div>
     </div>

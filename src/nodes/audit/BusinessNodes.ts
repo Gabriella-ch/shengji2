@@ -117,14 +117,15 @@ nodeRegistry.registerNode({
   titleEn: 'Report Generation',
   category: '审计输出',
   inputs: [
-    { name: '违规事项记录', nameEn: 'Violation Records', type: 'Record' },
-    { name: '盘点差异报告', nameEn: 'Inventory Variance Report', type: 'Report' },
-    { name: '利益输送线索', nameEn: 'Benefit Transfer Clues', type: 'Clue' }
+    { name: '违规事项记录', nameEn: 'Violation Records', nameZh: '违规事项记录', type: 'STRING' },
+    { name: '盘点差异报告', nameEn: 'Inventory Variance Report', nameZh: '盘点差异报告', type: 'STRING' },
+    { name: '利益输送线索', nameEn: 'Benefit Transfer Clues', nameZh: '利益输送线索', type: 'STRING' }
   ],
   outputs: [
-    { name: '正式审计报告', nameEn: 'Formal Audit Report', type: 'Document' },
-    { name: '整改建议书', nameEn: 'Rectification Recommendations', type: 'Document' }
-  ]
+    { name: '正式审计报告', nameEn: 'Formal Audit Report', nameZh: '正式审计报告', type: 'DICT' },
+    { name: '整改建议书', nameEn: 'Rectification Recommendations', nameZh: '整改建议书', type: 'STRING' }
+  ],
+  description: '根据违规事项、盘点差异和利益输送线索生成结构化审计报告。'
 });
 
 // 7. 整改跟踪
@@ -133,6 +134,38 @@ export class RectificationTrackNode extends BaseNode {
     super('RectificationTrack');
   }
 }
+
+// 8. 报告导出节点（前端注册，后端实现）
+export class ExportReportNode extends BaseNode {
+  constructor() {
+    super('ExportReportNode');
+  }
+}
+nodeRegistry.registerNode({
+  type: 'ExportReportNode',
+  title: '报告导出',
+  titleEn: 'Export Report',
+  category: '审计输出',
+  inputs: [
+    { name: 'audit_result', nameEn: 'Audit Result', nameZh: '审计结果', type: 'DICT' },
+    { name: 'export_format', nameEn: 'Export Format', nameZh: '导出格式', type: 'STRING' }
+  ],
+  outputs: [
+    { name: 'file_path', nameEn: 'File Path', nameZh: '文件路径', type: 'STRING' },
+    { name: 'status', nameEn: 'Status', nameZh: '状态', type: 'STRING' }
+  ],
+  properties: [
+    {
+      name: 'export_format',
+      label: '导出格式',
+      type: 'select',
+      options: ['excel', 'json', 'html'],
+      defaultValue: 'excel',
+      description: '选择报告导出格式：Excel、JSON 或 HTML'
+    }
+  ],
+  description: '将审计结果导出为多种格式（Excel、JSON、HTML）的报告文件。'
+});
 nodeRegistry.registerNode({
   type: 'RectificationTrack',
   title: '整改跟踪',
@@ -183,6 +216,36 @@ nodeRegistry.registerNode({
       type: 'select',
       options: ['summarize', 'classify', 'extract'],
       description: 'summarize: 摘要；classify: 分类；extract: 关键信息提取。'
+    },
+    {
+      name: 'provider',
+      label: '模型提供商',
+      type: 'select',
+      options: ['qwen', 'deepseek', 'doubao', 'custom'],
+      defaultValue: 'qwen',
+      description: '默认千问，亦可选择 DeepSeek/豆包或自定义（OpenAI兼容）。'
+    },
+    {
+      name: 'model',
+      label: '大模型（优先国内）',
+      type: 'select',
+      options: ['qwen-max', 'qwen-plus', 'qwen-long', 'qwen-turbo', 'deepseek-chat', 'doubao-pro'],
+      defaultValue: 'qwen-max',
+      description: '选择要调用的模型，已按国内模型优先排序。'
+    },
+    {
+      name: 'apiKey',
+      label: 'API Key（用户自填）',
+      type: 'string',
+      placeholder: '前端录入，后端仅在调用时使用',
+      description: '优先使用用户输入的 Key；留空则尝试后端环境变量。'
+    },
+    {
+      name: 'baseUrl',
+      label: 'Base URL（可选）',
+      type: 'string',
+      placeholder: '如 https://dashscope.aliyuncs.com/compatible-mode/v1',
+      description: '未填写则使用提供商默认或后端环境变量。'
     },
     {
       name: 'prompt',

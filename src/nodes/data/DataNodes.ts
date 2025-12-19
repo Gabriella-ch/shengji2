@@ -223,6 +223,7 @@ export class AuditCheckNode extends BaseNode {
 nodeRegistry.registerNode({
   type: 'AuditCheckNode',
   title: '规则判定',
+  titleEn: 'Rule Validation',
   category: '审计分析',
   // 严格按照后端INPUT_TYPES_LEGACY定义
   inputs: [

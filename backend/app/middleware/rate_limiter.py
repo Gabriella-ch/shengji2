@@ -124,35 +124,12 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
                 max_requests, window_seconds = limit
                 break
         
-        # #region agent log
-        try:
-            import json
-            import os
-            log_path = r'd:\审计数智析v2\.cursor\debug.log'
-            with open(log_path, 'a', encoding='utf-8') as f:
-                f.write(json.dumps({"sessionId":"debug-session","runId":"auth-fix","hypothesisId":"A","location":"rate_limiter.py:128","message":"Checking rate limit","data":{"ip":ip_address,"path":path,"max_requests":max_requests,"window_seconds":window_seconds},"timestamp":int(__import__('time').time()*1000)}) + '\n')
-        except: pass
-        # #endregion
-        
         # Check rate limit
         is_allowed, retry_after = self.limiter.check_rate_limit(
             ip_address, path, max_requests, window_seconds
         )
         
-        # #region agent log
-        try:
-            with open(log_path, 'a', encoding='utf-8') as f:
-                f.write(json.dumps({"sessionId":"debug-session","runId":"auth-fix","hypothesisId":"A","location":"rate_limiter.py:135","message":"Rate limit check result","data":{"is_allowed":is_allowed,"retry_after":retry_after},"timestamp":int(__import__('time').time()*1000)}) + '\n')
-        except: pass
-        # #endregion
-        
         if not is_allowed:
-            # #region agent log
-            try:
-                with open(log_path, 'a', encoding='utf-8') as f:
-                    f.write(json.dumps({"sessionId":"debug-session","runId":"auth-fix","hypothesisId":"A","location":"rate_limiter.py:140","message":"Rate limit exceeded","data":{"ip":ip_address,"path":path,"retry_after":retry_after},"timestamp":int(__import__('time').time()*1000)}) + '\n')
-            except: pass
-            # #endregion
             raise HTTPException(
                 status_code=429,
                 detail=f"Rate limit exceeded. Retry after {retry_after} seconds.",

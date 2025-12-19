@@ -8,6 +8,7 @@ from sqlalchemy.ext.declarative import declarative_base
 from datetime import datetime
 import uuid
 
+# User模型使用独立的Base，因为用户数据库和审计数据库是分离的
 Base = declarative_base()
 
 

@@ -25,9 +25,19 @@ node_registry.register_nodes_from_module("app.nodes.viz_nodes")
 node_registry.register_nodes_from_module("app.nodes.script_nodes")
 node_registry.register_nodes_from_module("app.nodes.ai_nodes")
 
-_log_path = r"d:\审计数智析v2\.cursor\debug.log"
+# 使用环境变量配置测试日志路径，或使用标准输出
+# 测试日志可以通过环境变量 DEBUG_LOG_PATH 配置，默认禁用
+import os
+_log_path = os.getenv("DEBUG_LOG_PATH")
 
 def log_event(location, message, data, hypothesis_id="H1"):
+    """记录测试事件到日志文件（如果配置了DEBUG_LOG_PATH）或标准输出"""
+    if not _log_path:
+        # 如果没有配置日志路径，使用标准输出（仅在DEBUG模式下）
+        if os.getenv("DEBUG", "false").lower() in ("true", "1", "yes"):
+            print(f"[TEST] {location}: {message} - {data}")
+        return
+    
     try:
         os.makedirs(os.path.dirname(_log_path), exist_ok=True)
         with open(_log_path, "a", encoding="utf-8") as _f:

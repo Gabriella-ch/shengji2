@@ -12,6 +12,7 @@ from app.api.audit_routes import router as audit_router
 from app.api.preview_routes import router as preview_router
 from app.api.auth_routes import router as auth_router
 from app.api.health_routes import router as health_router
+from app.api.file_routes import router as file_router
 from app.middleware.audit_middleware import AuditMiddleware
 from app.middleware.rate_limiter import RateLimitMiddleware, rate_limiter
 from app.middleware.request_size_limit import RequestSizeLimitMiddleware
@@ -165,12 +166,13 @@ app.mount("/output", StaticFiles(directory="output"), name="output")
 
 # 注册路由
 app.include_router(health_router)  # 健康检查路由（无需认证）
-app.include_router(auth_router)  # 认证路由（JWT）
-app.include_router(api_router)
-app.include_router(ws_router)
-app.include_router(project_router)
-app.include_router(audit_router)
-app.include_router(preview_router)
+app.include_router(auth_router)  # 认证路由（JWT），保持 /auth 前缀
+app.include_router(api_router, prefix="/api")
+app.include_router(ws_router, prefix="/api")
+app.include_router(project_router, prefix="/api")
+app.include_router(audit_router, prefix="/api")
+app.include_router(preview_router, prefix="/api")
+app.include_router(file_router, prefix="/api")
 
 @app.get("/")
 async def root():

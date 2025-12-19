@@ -1,14 +1,17 @@
 import os
 import pandas as pd
-import uuid
 from typing import Any
+
+from app.core.config import settings
+
 
 class DataManager:
     """
     负责数据的序列化与缓存管理 (Parquet/Arrow)
     """
-    def __init__(self, cache_dir="cache"):
-        self.cache_dir = cache_dir
+    def __init__(self, cache_dir: str | None = None):
+        # 统一使用 STORAGE_PATH/cache 作为默认缓存目录
+        self.cache_dir = cache_dir or os.path.join(settings.STORAGE_PATH, "cache")
         os.makedirs(self.cache_dir, exist_ok=True)
 
     def save_intermediate(
@@ -24,7 +27,7 @@ class DataManager:
         返回: 缓存路径 或 原始数据的引用(如果无需缓存)
         """
         if isinstance(data, pd.DataFrame):
-            # 使用自定义缓存目录（项目化执行）或默认缓存目录（临时执行）
+            # 使用自定义缓存目录（项目化执行）或默认缓存目录（未分配项目执行）
             if custom_cache_dir:
                 cache_dir = custom_cache_dir
             else:

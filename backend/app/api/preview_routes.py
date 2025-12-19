@@ -1,5 +1,5 @@
 from fastapi import APIRouter, HTTPException, Depends
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Dict, List, Any, Optional
 import os
 import pandas as pd
@@ -8,19 +8,30 @@ from app.core.data_manager import data_manager
 from app.core.project_manager import project_manager
 from app.models.user import User
 from app.core.config import settings
+from app.core.logger import get_logger
 
 # 从 routes.py 导入可选认证依赖（因为它在 routes.py 中定义）
 from app.api.routes import get_current_user_optional
 
+preview_logger = get_logger(__name__)
+
 router = APIRouter(prefix="/preview", tags=["preview"])
 
 class DataPreviewResponse(BaseModel):
-    """数据预览响应模型"""
+    """数据预览响应模型
+    
+    注意：字段名 schema 会与 BaseModel.schema 方法冲突，这里使用内部字段名 schema_，
+    通过 alias="schema" 暴露给前端，保证返回 JSON 仍然是 schema 字段。
+    """
     rows: List[Dict[str, Any]]  # 预览数据（最多 100 行）
     total_rows: int              # 总行数
     columns: List[str]           # 列名列表
-    schema: Dict[str, str]       # 列名 -> 数据类型映射
+    schema_: Dict[str, str] = Field(..., alias="schema")  # 列名 -> 数据类型映射
     sample_values: Dict[str, List[Any]]  # 每列的示例值（用于UI筛选）
+
+    class Config:
+        # 允许通过字段名 schema_ 填充，同时对外 JSON 使用 alias "schema"
+        populate_by_name = True
 
 
 @router.get("/node/{prompt_id}/{node_id}/{output_index}", response_model=DataPreviewResponse)
@@ -77,31 +88,31 @@ async def preview_node_output(
     # 使用第一个路径作为默认值，data_manager.load_intermediate会尝试多个路径
     cache_path = possible_paths[0]
     
-    # #region agent log
-    try:
-        with open(r'd:\审计数智析v2\.cursor\debug.log', 'a', encoding='utf-8') as f:
-            import json
-            f.write(json.dumps({"sessionId":"debug-session","runId":"preview","hypothesisId":"A","location":"preview_routes.py:58","message":"Preview request received","data":{"prompt_id":prompt_id,"node_id":node_id,"output_index":output_index,"cache_path":cache_path,"cache_exists":os.path.exists(cache_path)},"timestamp":int(__import__('time').time()*1000)}) + '\n')
-    except: pass
-    # #endregion
+    # 使用标准日志系统记录调试信息
+    preview_logger.debug(
+        "preview_request_received",
+        prompt_id=prompt_id,
+        node_id=node_id,
+        output_index=output_index,
+        cache_path=cache_path,
+        cache_exists=os.path.exists(cache_path)
+    )
     
     try:
         # 加载 DataFrame
-        # #region agent log
-        try:
-            with open(r'd:\审计数智析v2\.cursor\debug.log', 'a', encoding='utf-8') as f:
-                import json
-                f.write(json.dumps({"sessionId":"debug-session","runId":"preview","hypothesisId":"A","location":"preview_routes.py:68","message":"Before loading intermediate","data":{"cache_path":cache_path,"absolute_path":os.path.abspath(cache_path) if cache_path else None},"timestamp":int(__import__('time').time()*1000)}) + '\n')
-        except: pass
-        # #endregion
+        preview_logger.debug(
+            "loading_intermediate",
+            cache_path=cache_path,
+            absolute_path=os.path.abspath(cache_path) if cache_path else None
+        )
         df = data_manager.load_intermediate(cache_path)
-        # #region agent log
-        try:
-            with open(r'd:\审计数智析v2\.cursor\debug.log', 'a', encoding='utf-8') as f:
-                import json
-                f.write(json.dumps({"sessionId":"debug-session","runId":"preview","hypothesisId":"A","location":"preview_routes.py:77","message":"DataFrame loaded","data":{"df_is_none":df is None,"df_type":str(type(df)),"rows":len(df) if df is not None and isinstance(df, pd.DataFrame) else 0,"columns":df.columns.tolist() if df is not None and isinstance(df, pd.DataFrame) else []},"timestamp":int(__import__('time').time()*1000)}) + '\n')
-        except: pass
-        # #endregion
+        preview_logger.debug(
+            "dataframe_loaded",
+            df_is_none=df is None,
+            df_type=str(type(df)),
+            rows=len(df) if df is not None and isinstance(df, pd.DataFrame) else 0,
+            columns=df.columns.tolist() if df is not None and isinstance(df, pd.DataFrame) else []
+        )
         
         if df is None:
             # 缓存文件不存在，可能的原因：
@@ -204,7 +215,7 @@ async def preview_node_output(
                 rows=rows_dict,
                 total_rows=len(df),
                 columns=df.columns.tolist(),
-                schema=schema,
+                schema_=schema,
                 sample_values=sample_values
             )
         except Exception as e:
@@ -214,13 +225,12 @@ async def preview_node_output(
             )
     
     except FileNotFoundError:
-        # #region agent log
-        try:
-            with open(r'd:\审计数智析v2\.cursor\debug.log', 'a', encoding='utf-8') as f:
-                import json
-                f.write(json.dumps({"sessionId":"debug-session","runId":"preview","hypothesisId":"A","location":"preview_routes.py:117","message":"FileNotFoundError","data":{"cache_path":cache_path,"absolute_path":os.path.abspath(cache_path) if cache_path else None,"cache_dir_exists":os.path.exists(os.path.dirname(cache_path)) if cache_path else False},"timestamp":int(__import__('time').time()*1000)}) + '\n')
-        except: pass
-        # #endregion
+        preview_logger.warning(
+            "cache_not_found",
+            cache_path=cache_path,
+            absolute_path=os.path.abspath(cache_path) if cache_path else None,
+            cache_dir_exists=os.path.exists(os.path.dirname(cache_path)) if cache_path else False
+        )
         raise HTTPException(
             status_code=404,
             detail=f"No cache found for node {node_id} in prompt {prompt_id}. Please execute the workflow first. Cache path: {cache_path}"
@@ -229,19 +239,16 @@ async def preview_node_output(
         # 重新抛出HTTP异常（已经处理过的）
         raise
     except Exception as e:
-        # #region agent log
         import traceback
         error_traceback = traceback.format_exc()
-        try:
-            with open(r'd:\审计数智析v2\.cursor\debug.log', 'a', encoding='utf-8') as f:
-                import json
-                f.write(json.dumps({"sessionId":"debug-session","runId":"preview","hypothesisId":"A","location":"preview_routes.py:190","message":"Exception in preview","data":{"error":str(e),"error_type":type(e).__name__,"cache_path":cache_path,"traceback":error_traceback},"timestamp":int(__import__('time').time()*1000)}) + '\n')
-        except: pass
-        # #endregion
-        
-        # 记录详细错误到控制台
-        print(f"[Preview] Error loading preview for node {node_id}: {str(e)}")
-        print(f"[Preview] Traceback: {error_traceback}")
+        preview_logger.error(
+            "preview_error",
+            error=str(e),
+            error_type=type(e).__name__,
+            cache_path=cache_path,
+            traceback=error_traceback,
+            exc_info=True
+        )
         
         raise HTTPException(
             status_code=500,
@@ -305,7 +312,7 @@ async def preview_project_run_output(
             rows=preview_df.to_dict(orient="records"),
             total_rows=len(df),
             columns=df.columns.tolist(),
-            schema=schema,
+            schema_=schema,
             sample_values=sample_values
         )
     

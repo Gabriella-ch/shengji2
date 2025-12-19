@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue';
+import { onMounted, onUnmounted, ref, watch } from 'vue';
 import { CanvasEngine } from '@/engine/CanvasEngine';
 import { useGraphStore } from '@/store/useGraphStore';
 import { useLanguageStore } from '@/store/useLanguageStore';
@@ -16,12 +16,15 @@ import router from '@/router';
 // 引入已注册的审计节点
 import '@/nodes/audit/TestAuditNode';
 import '@/nodes/common/ExampleNode';
+import '@/nodes/common/WorkflowNoteNode'; // 引入工作流说明节点
 import '@/nodes/audit/BusinessNodes'; // 引入业务流程节点
 import '@/nodes/invoice/InvoiceNodes'; // 引入票据处理节点
 import '@/nodes/data/DataNodes'; // 引入数据清洗和可视化节点
+import '@/nodes/output/ResultNodes'; // 引入结果输出节点
 import { BaseNode } from '@/nodes/BaseNode';
 import { comfyApi } from '@/api/comfyApi';
 import { nodeRegistry } from '@/core/registry/NodeRegistry';
+import { NodeFactory } from '@/core/factory/NodeFactory';
 
 import { workflowPresets, getPresetById, getAllPresets, saveCustomPreset } from '@/core/workflows/WorkflowPresets';
 
@@ -57,14 +60,90 @@ const docModal = ref({
 
 // 属性面板显示/隐藏状态
 const propertiesPanelVisible = ref(true);
+// 右侧边栏（包含属性面板和文件面板）显示/隐藏状态
+const sidebarVisible = ref(true);
+// 保存属性面板在侧边栏隐藏前的状态
+const propertiesPanelStateBeforeHide = ref(true);
 
 // 预设工作流面板显示状态
 const presetPanelVisible = ref(false);
 const presetList = ref(workflowPresets);
 
+// 模型选择弹窗（支持多提供商 + 用户自填 Key/Base）
+const modelSelectorVisible = ref(false);
+const providerOptions = ['qwen', 'deepseek', 'doubao', 'custom'];
+const providerDefaults: Record<string, { model: string; baseUrl: string }> = {
+  qwen: { model: 'qwen-max', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1' },
+  deepseek: { model: 'deepseek-chat', baseUrl: 'https://api.deepseek.com' },
+  doubao: { model: 'doubao-pro', baseUrl: '' }, // 字节豆包 OpenAI 兼容需用户填写 baseUrl
+  custom: { model: '', baseUrl: '' }
+};
+const selectedProvider = ref(providerOptions[0]);
+const selectedModel = ref(providerDefaults.qwen.model);
+const inputApiKey = ref('');
+const inputBaseUrl = ref(providerDefaults.qwen.baseUrl);
+
+function openModelSelector() {
+  const node = store.selectedNode as BaseNode | undefined;
+  // 预填当前节点已有配置
+  const provider = (node?.data?.provider as string) || 'qwen';
+  selectedProvider.value = providerOptions.includes(provider) ? provider : 'qwen';
+  const def = providerDefaults[selectedProvider.value];
+  selectedModel.value = (node?.data?.model as string) || def.model;
+  inputApiKey.value = (node?.data?.apiKey as string) || '';
+  inputBaseUrl.value = (node?.data?.baseUrl as string) || def.baseUrl;
+  modelSelectorVisible.value = true;
+}
+
+watch(selectedProvider, (p: string) => {
+  const def = providerDefaults[p] || providerDefaults.qwen;
+  // 切换 provider 时，如未手填则回到默认
+  if (!nodeHasCustomValue(selectedModel.value, providerDefaults)) {
+    selectedModel.value = def.model;
+  }
+  if (!inputBaseUrl.value) {
+    inputBaseUrl.value = def.baseUrl;
+  }
+});
+
+function nodeHasCustomValue(value: string, defs: Record<string, { model: string }>) {
+  return !Object.values(defs).some(d => d.model === value);
+}
+
+function applyModelSelection() {
+  const node = store.selectedNode as BaseNode | undefined;
+  if (!node) {
+    alert('请先选择一个需要配置模型的节点');
+    return;
+  }
+  node.data.provider = selectedProvider.value;
+  node.data.model = selectedModel.value;
+  node.data.apiKey = inputApiKey.value;
+  node.data.baseUrl = inputBaseUrl.value;
+  modelSelectorVisible.value = false;
+  propertiesPanelVisible.value = true;
+  if (engine) {
+    engine.forceRender();
+  }
+}
+
 // 切换属性面板显示/隐藏
 const togglePropertiesPanel = () => {
   propertiesPanelVisible.value = !propertiesPanelVisible.value;
+};
+
+// 切换整个右侧边栏显示/隐藏
+const toggleSidebar = () => {
+  if (sidebarVisible.value) {
+    // 即将隐藏侧边栏：保存当前属性面板状态
+    propertiesPanelStateBeforeHide.value = propertiesPanelVisible.value;
+    sidebarVisible.value = false;
+    propertiesPanelVisible.value = false; // 隐藏时也隐藏属性面板
+  } else {
+    // 即将显示侧边栏：恢复之前保存的属性面板状态
+    sidebarVisible.value = true;
+    propertiesPanelVisible.value = propertiesPanelStateBeforeHide.value;
+  }
 };
 
 // 切换语言
@@ -93,26 +172,31 @@ async function loadWorkflowFromData(workflowData: any) {
     const nodeMap = new Map<string, BaseNode>();
     
     for (const nodeDef of workflowData.nodes || []) {
-      const node = new BaseNode(nodeDef.type);
+      // 使用 NodeFactory 创建节点实例，确保自定义节点类被正确使用
+      const node = NodeFactory.createNode(nodeDef.type);
       node.id = nodeDef.id;
       node.position = nodeDef.position || { x: 0, y: 0 };
-      
-      // 设置节点数据（参数）
-      if (nodeDef.params) {
-        Object.assign(node.data, nodeDef.params);
-      }
       
       // 设置节点名称（如果有）
       if (nodeDef.name) {
         node.data.name = nodeDef.name;
       }
       
-      // 从nodeRegistry获取节点定义，初始化inputs和outputs
+      // 设置节点数据（参数）- 在节点创建后设置，确保覆盖默认值
+      if (nodeDef.params) {
+        Object.assign(node.data, nodeDef.params);
+      }
+      
+      // 从nodeRegistry获取节点定义，初始化inputs和outputs（如果节点类没有设置）
+      if (!node.inputs || node.inputs.length === 0 || !node.outputs || node.outputs.length === 0) {
       const nodeDefinition = nodeRegistry.getNodeDefinition(nodeDef.type);
       if (nodeDefinition) {
         node.inputs = nodeDefinition.inputs?.map(i => ({ ...i, link: null })) || [];
         node.outputs = nodeDefinition.outputs?.map(o => ({ ...o, links: [] })) || [];
+        }
       }
+      
+      console.log(`[NodeEditor] Created node: ${nodeDef.type} (${nodeDef.id}), size: ${node.size.width}x${node.size.height}, data:`, node.data);
       
       store.addNode(node);
       nodeMap.set(nodeDef.id, node);
@@ -196,6 +280,19 @@ async function loadWorkflowFromData(workflowData: any) {
     } else {
       console.log('[NodeEditor] Workflow validation passed');
     }
+
+    // 检查孤立节点（无任何连线）
+    // 排除纯展示节点（WorkflowNote、SaveResult、PreviewResult、ExportReportResult 等）
+    const displayOnlyNodes = ['WorkflowNote', 'SaveResult', 'PreviewResult', 'ExportReportResult'];
+    const disconnected = store.graph.nodes.filter(
+      n => !displayOnlyNodes.includes(n.type) && 
+           !store.graph.links.some(l => l.sourceNodeId === n.id || l.targetNodeId === n.id)
+    );
+    if (disconnected.length > 0) {
+      const names = disconnected.map(n => `${n.type} (${n.id.slice(0, 6)})`).join('\n');
+      alert(`预设/导入的工作流存在未连接的节点，已保留在画布但不会执行：\n${names}\n请补齐连线后再运行。`);
+      console.warn('[NodeEditor] Disconnected nodes detected after load:', names);
+    }
     
     // 重新加载图形到引擎并强制渲染
     if (engine) {
@@ -207,34 +304,8 @@ async function loadWorkflowFromData(workflowData: any) {
   }
 }
 
-// 加载示例工作流（从 public JSON）
-async function loadExampleWorkflow() {
-  try {
-    // 确保节点定义已加载（前端节点定义在import时注册，后端节点在loadBackendNodes中注册）
-    // 验证关键节点定义是否存在
-    const criticalNodes = ['FileUploadNode', 'ExcelLoader', 'ColumnMapperNode', 'NullValueCleanerNode', 'ExcelColumnValidator', 'DataFrameToTableNode', 'QuickPlotNode']; // AuditCheckNode已从示例工作流中移除（孤立节点）
-    const missingNodes = criticalNodes.filter(nodeType => !nodeRegistry.getNodeDefinition(nodeType));
-    
-    if (missingNodes.length > 0) {
-      console.warn('[NodeEditor] Missing node definitions:', missingNodes);
-      // #region agent log
-      fetch('http://127.0.0.1:7242/ingest/0bea752c-2495-4aed-9539-09b12ac0bb7b',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'NodeEditor.vue:65',message:'Missing node definitions',data:{missing_nodes:missingNodes},timestamp:Date.now(),sessionId:'debug-session',runId:'workflow-load',hypothesisId:'C'})}).catch(()=>{});
-      // #endregion
-    }
-    
-    // 尝试从public目录加载mock工作流
-    const response = await fetch('/workflows/audit_mock_workflow.json');
-    if (!response.ok) {
-      throw new Error('Failed to load workflow file');
-    }
-    
-    const workflowData = await response.json();
-    await loadWorkflowFromData(workflowData);
-  } catch (error) {
-    console.warn('[NodeEditor] Failed to load example workflow, using empty canvas:', error);
-    // 如果加载失败，保持空画布
-  }
-}
+// 加载示例工作流功能已移除，用户可以从预设工作流中选择
+// async function loadExampleWorkflow() { ... }
 
 // 应用预设工作流
 async function applyWorkflowPresetById(presetId: string) {
@@ -404,13 +475,31 @@ onMounted(async () => {
       };
     };
 
+    engine.onNodeNoteEditRequested = (nodeId) => {
+      // 选中节点并打开属性面板
+      const node = store.graph.nodes.find(n => n.id === nodeId);
+      if (node) {
+        store.selectNode(nodeId);
+        propertiesPanelVisible.value = true;
+        sidebarVisible.value = true;
+        // 聚焦到 note_text 输入框
+        setTimeout(() => {
+          const textarea = document.querySelector('.textarea-input') as HTMLTextAreaElement;
+          if (textarea) {
+            textarea.focus();
+            textarea.select();
+          }
+        }, 100);
+      }
+    };
+
     // 先加载图形到引擎（即使是空的）
     engine.loadGraph(store.graph);
     
-    // 如果当前没有节点，加载示例工作流
-    if (store.graph.nodes.length === 0) {
-      await loadExampleWorkflow();
-    }
+    // 不再自动加载示例工作流，用户可以从预设工作流中选择
+    // if (store.graph.nodes.length === 0) {
+    //   await loadExampleWorkflow();
+    // }
     
     // 挂载到 window 以便调试
     (window as any).engine = engine;
@@ -467,6 +556,19 @@ async function handleRunAudit() {
     if (!authStore.isAuthenticated) {
       alert('请先登录后再执行工作流！');
       router.push({ path: '/login', query: { redirect: router.currentRoute.value.fullPath } });
+      return;
+    }
+    
+    // 运行前校验：是否存在孤立/断连节点
+    // 排除纯展示节点（WorkflowNote、SaveResult、PreviewResult、ExportReportResult 等）
+    const displayOnlyNodes = ['WorkflowNote', 'SaveResult', 'PreviewResult', 'ExportReportResult'];
+    const disconnected = store.graph.nodes.filter(n =>
+      !displayOnlyNodes.includes(n.type) &&
+      !store.graph.links.some(l => l.sourceNodeId === n.id || l.targetNodeId === n.id)
+    );
+    if (disconnected.length > 0) {
+      const names = disconnected.map(n => `${n.type} (${n.id.slice(0, 6)})`).join('\n');
+      alert(`检测到未连接的节点，已阻止执行，请先连接：\n${names}`);
       return;
     }
     
@@ -566,7 +668,7 @@ function handleExportAudit() {
 }
 
 function handleAddNode(type: string) {
-  const newNode = new BaseNode(type);
+  const newNode = NodeFactory.createNode(type);
   newNode.position = { ...contextMenu.value.worldPos };
   store.addNode(newNode);
   
@@ -626,7 +728,7 @@ function handleDrop(event: DragEvent) {
     const x = (mouseX - viewport.x) / viewport.scale;
     const y = (mouseY - viewport.y) / viewport.scale;
 
-    const newNode = new BaseNode(data.type);
+    const newNode = NodeFactory.createNode(data.type);
     newNode.position = { x, y };
     store.addNode(newNode);
 
@@ -674,6 +776,13 @@ function handleDragOver(event: DragEvent) {
         >
           保存为预设
         </button>
+        <button
+          @click="openModelSelector"
+          title="选择自定义大模型（优先国内）"
+          class="model-select-btn"
+        >
+          AI模型
+        </button>
         <div v-if="presetPanelVisible" class="preset-panel">
           <div
             v-for="preset in presetList"
@@ -696,12 +805,12 @@ function handleDragOver(event: DragEvent) {
           {{ languageStore.language === 'zh' ? 'EN' : '中文' }}
         </button>
         <button 
-          @click="togglePropertiesPanel" 
-          :class="{ active: propertiesPanelVisible }"
-          title="切换属性面板"
+          @click="toggleSidebar" 
+          :class="{ active: sidebarVisible }"
+          title="切换侧边栏"
           class="toggle-panel-btn"
         >
-          {{ propertiesPanelVisible ? '隐藏属性' : '显示属性' }}
+          {{ sidebarVisible ? '隐藏侧边栏' : '显示侧边栏' }}
         </button>
         <button @click="handleRunAudit" :disabled="isRunning" :class="{ disabled: isRunning }">
           {{ isRunning ? '执行中...' : '运行审计' }}
@@ -733,7 +842,7 @@ function handleDragOver(event: DragEvent) {
       </div>
       
       <!-- 右侧属性面板 + 项目文件区 -->
-      <div class="right-side-panels">
+      <div class="right-side-panels" v-show="sidebarVisible">
       <PropertiesPanel 
         v-show="propertiesPanelVisible"
         :backend-status="backendStatus"
@@ -741,8 +850,7 @@ function handleDragOver(event: DragEvent) {
         class="properties-panel-wrapper"
       />
         <ProjectFilePanel
-          v-if="store.currentProjectId"
-          :project-id="store.currentProjectId"
+          :project-id="store.currentProjectId || undefined"
           class="project-file-panel-wrapper"
         />
       </div>
@@ -765,6 +873,53 @@ function handleDragOver(event: DragEvent) {
       :node-type="docModal.nodeType"
       @close="docModal.visible = false"
     />
+  </div>
+
+  <!-- 模型选择弹窗 -->
+  <div v-if="modelSelectorVisible" class="modal-mask">
+    <div class="modal">
+      <div class="modal-header">
+        <span>选择大模型（国内优先）</span>
+        <button class="close" @click="modelSelectorVisible = false">×</button>
+      </div>
+      <div class="modal-body">
+        <label class="modal-label">提供商：</label>
+        <select v-model="selectedProvider">
+          <option v-for="opt in providerOptions" :key="opt" :value="opt">
+            {{ opt }}
+          </option>
+        </select>
+
+        <label class="modal-label">模型：</label>
+        <input
+          v-model="selectedModel"
+          type="text"
+          placeholder="如 qwen-max / deepseek-chat / doubao-pro"
+        />
+
+        <label class="modal-label">API Key（用户自填）：</label>
+        <input
+          v-model="inputApiKey"
+          type="password"
+          placeholder="不会上传到后端以外，请确保安全"
+        />
+
+        <label class="modal-label">Base URL（可选，未填用默认/环境）</label>
+        <input
+          v-model="inputBaseUrl"
+          type="text"
+          placeholder="如 https://dashscope.aliyuncs.com/compatible-mode/v1"
+        />
+
+        <p class="modal-hint">
+          将应用到当前选中的节点（如文本理解AI）。未填 Key 时将尝试使用后端环境变量。
+        </p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" @click="modelSelectorVisible = false">取消</button>
+        <button class="btn primary" @click="applyModelSelection">应用</button>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -966,19 +1121,125 @@ function handleDragOver(event: DragEvent) {
       display: flex;
       flex-direction: column;
       flex-shrink: 0;
+      width: 300px;
+      border-left: 1px solid #333;
     
     .properties-panel-wrapper {
-      flex-shrink: 0;
-      transition: transform 0.3s ease;
+        flex: 0 0 auto;
+        max-height: 60%;
+        overflow-y: auto;
+        border-bottom: 1px solid #333;
       }
 
       .project-file-panel-wrapper {
-        flex-shrink: 0;
-        border-top: 1px solid #333;
-        height: 40%;
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: hidden;
       }
     }
   }
+}
+
+// 模型选择按钮
+.model-select-btn {
+  background: #3949ab;
+  color: #fff;
+  border: none;
+  padding: 8px 12px;
+  border-radius: 4px;
+  cursor: pointer;
+  margin-left: 4px;
+  transition: background 0.2s;
+}
+.model-select-btn:hover {
+  background: #283593;
+}
+
+// 模型选择弹窗
+.modal-mask {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 999;
+}
+.modal {
+  width: 360px;
+  background: #1f1f1f;
+  border: 1px solid #333;
+  border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(0,0,0,0.35);
+  color: #eee;
+}
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 16px;
+  border-bottom: 1px solid #333;
+  font-weight: 600;
+}
+.modal-header .close {
+  background: transparent;
+  border: none;
+  color: #aaa;
+  font-size: 18px;
+  cursor: pointer;
+}
+.modal-header .close:hover {
+  color: #fff;
+}
+.modal-body {
+  padding: 16px;
+}
+.modal-label {
+  display: block;
+  margin-bottom: 8px;
+}
+.modal select {
+  width: 100%;
+  padding: 8px;
+  border-radius: 4px;
+  border: 1px solid #444;
+  background: #2a2a2a;
+  color: #fff;
+}
+.modal input {
+  width: 100%;
+  padding: 8px;
+  border-radius: 4px;
+  border: 1px solid #444;
+  background: #2a2a2a;
+  color: #fff;
+  margin-bottom: 8px;
+}
+.modal-hint {
+  margin-top: 8px;
+  color: #aaa;
+  font-size: 12px;
+}
+.modal-footer {
+  padding: 12px 16px 16px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.modal-footer .btn {
+  padding: 8px 12px;
+  border: 1px solid #444;
+  background: #2a2a2a;
+  color: #eee;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.modal-footer .btn.primary {
+  background: #3949ab;
+  border-color: #3949ab;
+}
+.modal-footer .btn:hover {
+  opacity: 0.9;
 }
 
 @keyframes pulse {

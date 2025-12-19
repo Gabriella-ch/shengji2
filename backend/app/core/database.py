@@ -47,5 +47,12 @@ def init_db():
     """
     初始化数据库（创建所有表）
     """
+    # 导入所有模型以确保表被创建
+    from app.models.project_file import ProjectFolder, ProjectFile
+    from app.models.user import User  # 用户表也需要初始化
+    
+    # 确保存储目录存在
+    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
+    
     Base.metadata.create_all(bind=engine)
     print(f"[Database] Initialized at {DB_PATH}")

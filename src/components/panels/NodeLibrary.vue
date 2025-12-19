@@ -1,5 +1,7 @@
 <template>
   <div class="node-library">
+    <!-- 隐藏的响应式依赖，确保语言变化时重新渲染 -->
+    <span style="display: none;">{{ languageStore.language }}</span>
     <div class="header">
       <span>节点库</span>
       <button class="refresh-btn" @click="refresh" title="刷新节点列表">↻</button>
@@ -8,22 +10,24 @@
       <div v-if="Object.keys(categorizedNodes).length === 0" class="empty-state">
         暂无节点
       </div>
-      <div v-for="(nodes, category) in categorizedNodes" :key="category" class="category-group">
-        <div class="category-title">{{ category }}</div>
-        <div 
-          v-for="node in nodes" 
-          :key="node.type" 
-          class="node-item" 
-          draggable="true"
-          :title="node.title + ' (按住 Ctrl + 点击已放置的节点查看说明)'"
-          @dragstart="handleDragStart($event, node)"
-        >
-          <div class="node-icon">
-            {{ getNodeIcon(node.type) }}
-          </div>
-          <span class="node-label">{{ translator.translateNodeTitle(node.type) }}</span>
+      <template v-for="(nodes, category) in categorizedNodes" :key="`${category}-${languageStore.language}`">
+        <div class="category-group">
+          <div class="category-title">{{ category }}</div>
+          <template v-for="node in nodes" :key="`${node.type}-${languageStore.language}`">
+            <div 
+              class="node-item" 
+              draggable="true"
+              :title="getTranslatedNodeTitle(node.type) + ' (按住 Ctrl + 点击已放置的节点查看说明)'"
+              @dragstart="handleDragStart($event, node)"
+            >
+              <div class="node-icon">
+                {{ getNodeIcon(node.type) }}
+              </div>
+              <span class="node-label">{{ getTranslatedNodeTitle(node.type) }}</span>
+            </div>
+          </template>
         </div>
-      </div>
+      </template>
     </div>
   </div>
 </template>
@@ -55,8 +59,9 @@ const refresh = () => {
   nodeDefinitions.value = [...defs];
 };
 
-// 监听语言变化，触发重新渲染
-watch(() => languageStore.language, () => {
+// 监听语言变化，同步 translator 并触发重新渲染
+watch(() => languageStore.language, (newLang) => {
+  translator.setLanguage(newLang);
   refresh();
 });
 
@@ -68,15 +73,22 @@ defineExpose({ refresh });
 
 // 图标映射
 function getNodeIcon(type: string): string {
+  if (type === 'WorkflowNote') return '📝'; // 工作流说明节点
   if (type.includes('Script')) return '🐍';
   if (type.includes('Plot') || type.includes('Chart')) return '📊';
   if (type.includes('Excel') || type.includes('File')) return '📄';
   if (type.includes('Audit')) return '🛡️';
+  if (type.includes('Note')) return '📝'; // 其他说明类节点
   return '📦';
 }
 
-// 按分类分组
+// 按分类分组（响应语言变化）
 const categorizedNodes = computed(() => {
+  // 读取 languageStore.language 以确保响应式依赖
+  const currentLang = languageStore.language;
+  // 确保 translator 语言与 languageStore 同步
+  translator.setLanguage(currentLang);
+  
   const groups: Record<string, NodeDefinition[]> = {};
   nodeDefinitions.value.forEach((def: NodeDefinition) => {
     const category = def.category || '未分类';
@@ -88,6 +100,15 @@ const categorizedNodes = computed(() => {
   });
   return groups;
 });
+
+// 翻译节点标题（响应语言变化）
+// 这是一个函数，在模板中调用时会读取 languageStore.language 以确保响应式
+function getTranslatedNodeTitle(nodeType: string): string {
+  // 每次调用时都同步语言状态并读取 languageStore.language 以确保响应式
+  const currentLang = languageStore.language;
+  translator.setLanguage(currentLang);
+  return translator.translateNodeTitle(nodeType);
+}
 
 function handleDragStart(event: DragEvent, node: NodeDefinition) {
   if (event.dataTransfer) {

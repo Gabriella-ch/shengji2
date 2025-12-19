@@ -28,26 +28,38 @@ node_registry.register_nodes_from_module("app.nodes.viz_nodes")
 node_registry.register_nodes_from_module("app.nodes.script_nodes")
 node_registry.register_nodes_from_module("app.nodes.ai_nodes")
 
-# #region agent log - Test suite start
-_log_path = r"d:\审计数智析v2\.cursor\debug.log"
-try:
-    os.makedirs(os.path.dirname(_log_path), exist_ok=True)
-    with open(_log_path, "a", encoding="utf-8") as _f:
-        _f.write(json.dumps({
-            "sessionId": "debug-session",
-            "runId": "node-test-suite",
-            "hypothesisId": "H1",
-            "location": "test_all_nodes:start",
-            "message": "node test suite started",
-            "data": {
-                "registered_nodes": list(node_registry.node_mappings.keys()),
-                "node_count": len(node_registry.node_mappings)
-            },
-            "timestamp": int(__import__("time").time() * 1000)
-        }, ensure_ascii=False) + "\n")
-except:
-    pass
-# #endregion
+# 使用环境变量配置测试日志路径，或使用标准输出
+# 测试日志可以通过环境变量 DEBUG_LOG_PATH 配置，默认禁用
+_log_path = os.getenv("DEBUG_LOG_PATH")
+
+def _write_test_log(location, message, data, hypothesis_id="H1", run_id="node-test-suite"):
+    """统一的测试日志写入函数"""
+    if not _log_path:
+        # 如果没有配置日志路径，使用标准输出（仅在DEBUG模式下）
+        if os.getenv("DEBUG", "false").lower() in ("true", "1", "yes"):
+            print(f"[TEST] {location}: {message} - {data}")
+        return
+    
+    try:
+        os.makedirs(os.path.dirname(_log_path), exist_ok=True)
+        with open(_log_path, "a", encoding="utf-8") as _f:
+            _f.write(json.dumps({
+                "sessionId": "debug-session",
+                "runId": run_id,
+                "hypothesisId": hypothesis_id,
+                "location": location,
+                "message": message,
+                "data": data,
+                "timestamp": int(__import__("time").time() * 1000)
+            }, ensure_ascii=False) + "\n")
+    except:
+        pass
+
+# 记录测试套件开始
+_write_test_log("test_all_nodes:start", "node test suite started", {
+    "registered_nodes": list(node_registry.node_mappings.keys()),
+    "node_count": len(node_registry.node_mappings)
+})
 
 # 创建测试数据
 def create_test_dataframe():
@@ -65,25 +77,17 @@ def test_node(node_name, test_inputs, expected_output_types=None):
     print(f"Testing: {node_name}")
     print(f"{'='*70}")
     
-    # #region agent log - Node test start
-    try:
-        with open(_log_path, "a", encoding="utf-8") as _f:
-            _f.write(json.dumps({
-                "sessionId": "debug-session",
-                "runId": "node-test-suite",
-                "hypothesisId": "H2",
-                "location": f"test_all_nodes:test_node:{node_name}",
-                "message": "node test started",
-                "data": {
-                    "node_name": node_name,
-                    "test_inputs_keys": list(test_inputs.keys()),
-                    "test_inputs_types": {k: type(v).__name__ for k, v in test_inputs.items()}
-                },
-                "timestamp": int(__import__("time").time() * 1000)
-            }, ensure_ascii=False) + "\n")
-    except:
-        pass
-    # #endregion
+    # 记录节点测试开始
+    _write_test_log(
+        f"test_all_nodes:test_node:{node_name}",
+        "node test started",
+        {
+            "node_name": node_name,
+            "test_inputs_keys": list(test_inputs.keys()),
+            "test_inputs_types": {k: type(v).__name__ for k, v in test_inputs.items()}
+        },
+        hypothesis_id="H2"
+    )
     
     try:
         # 1. 获取节点类
@@ -136,41 +140,33 @@ def test_node(node_name, test_inputs, expected_output_types=None):
                         elif exp_type == "DICT" and not isinstance(out, dict):
                             print(f"⚠️  Output[{i}] type mismatch: expected dict, got {type(out).__name__}")
         
-        # #region agent log - Node test success
-        try:
-            output_info = {}
-            if isinstance(outputs, tuple):
-                output_info = {
-                    "output_count": len(outputs),
-                    "output_types": [type(o).__name__ for o in outputs]
-                }
-                if len(outputs) > 0 and isinstance(outputs[0], pd.DataFrame):
-                    output_info["first_output_shape"] = list(outputs[0].shape)
-            else:
-                output_info = {
-                    "output_type": type(outputs).__name__,
-                    "is_dataframe": isinstance(outputs, pd.DataFrame)
-                }
-                if isinstance(outputs, pd.DataFrame):
-                    output_info["shape"] = list(outputs.shape)
-            
-            with open(_log_path, "a", encoding="utf-8") as _f:
-                _f.write(json.dumps({
-                    "sessionId": "debug-session",
-                    "runId": "node-test-suite",
-                    "hypothesisId": "H2",
-                    "location": f"test_all_nodes:test_node:{node_name}:success",
-                    "message": "node test completed successfully",
-                    "data": {
-                        "node_name": node_name,
-                        "success": True,
-                        **output_info
-                    },
-                    "timestamp": int(__import__("time").time() * 1000)
-                }, ensure_ascii=False) + "\n")
-        except:
-            pass
-        # #endregion
+        # 记录节点测试成功
+        output_info = {}
+        if isinstance(outputs, tuple):
+            output_info = {
+                "output_count": len(outputs),
+                "output_types": [type(o).__name__ for o in outputs]
+            }
+            if len(outputs) > 0 and isinstance(outputs[0], pd.DataFrame):
+                output_info["first_output_shape"] = list(outputs[0].shape)
+        else:
+            output_info = {
+                "output_type": type(outputs).__name__,
+                "is_dataframe": isinstance(outputs, pd.DataFrame)
+            }
+            if isinstance(outputs, pd.DataFrame):
+                output_info["shape"] = list(outputs.shape)
+        
+        _write_test_log(
+            f"test_all_nodes:test_node:{node_name}:success",
+            "node test completed successfully",
+            {
+                "node_name": node_name,
+                "success": True,
+                **output_info
+            },
+            hypothesis_id="H2"
+        )
         
         return True
         
@@ -180,26 +176,18 @@ def test_node(node_name, test_inputs, expected_output_types=None):
         print(f"❌ Error: {error_msg}")
         print(f"   Traceback:\n{error_trace[:500]}")
         
-        # #region agent log - Node test error
-        try:
-            with open(_log_path, "a", encoding="utf-8") as _f:
-                _f.write(json.dumps({
-                    "sessionId": "debug-session",
-                    "runId": "node-test-suite",
-                    "hypothesisId": "H2",
-                    "location": f"test_all_nodes:test_node:{node_name}:error",
-                    "message": "node test failed",
-                    "data": {
-                        "node_name": node_name,
-                        "error": error_msg,
-                        "error_type": type(e).__name__,
-                        "traceback": error_trace[:1000]
-                    },
-                    "timestamp": int(__import__("time").time() * 1000)
-                }, ensure_ascii=False) + "\n")
-        except:
-            pass
-        # #endregion
+        # 记录节点测试错误
+        _write_test_log(
+            f"test_all_nodes:test_node:{node_name}:error",
+            "node test failed",
+            {
+                "node_name": node_name,
+                "error": error_msg,
+                "error_type": type(e).__name__,
+                "traceback": error_trace[:1000]
+            },
+            hypothesis_id="H2"
+        )
         
         return False
 
@@ -356,24 +344,15 @@ if __name__ == "__main__":
         if not success:
             print(f"  - {node_name}")
     
-    # #region agent log - Test suite end
-    try:
-        with open(_log_path, "a", encoding="utf-8") as _f:
-            _f.write(json.dumps({
-                "sessionId": "debug-session",
-                "runId": "node-test-suite",
-                "hypothesisId": "H1",
-                "location": "test_all_nodes:end",
-                "message": "node test suite completed",
-                "data": {
-                    "total": len(test_cases),
-                    "passed": passed,
-                    "failed": failed,
-                    "results": results
-                },
-                "timestamp": int(__import__("time").time() * 1000)
-            }, ensure_ascii=False) + "\n")
-    except:
-        pass
-    # #endregion
+    # 记录测试套件结束
+    _write_test_log(
+        "test_all_nodes:end",
+        "node test suite completed",
+        {
+            "total": len(test_cases),
+            "passed": passed,
+            "failed": failed,
+            "results": results
+        }
+    )
 

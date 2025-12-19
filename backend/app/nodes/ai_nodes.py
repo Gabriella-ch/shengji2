@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import pandas as pd
 
 from .base_node import BaseNode, ExecutionContext, FailurePolicy, NodeMetadata
-from app.core.llm_client import call_qwen_chat, has_llm_config
+from app.core.llm_client import call_chat, has_llm_config
 
 
 class TextUnderstandingAI(BaseNode):
@@ -40,6 +40,12 @@ class TextUnderstandingAI(BaseNode):
             "required": {
                 "text_data": ("STRING", {"multiline": True}),
                 "task_type": (["classify", "summarize", "extract"], {"default": "classify"})
+            },
+            "optional": {
+                "provider": (["qwen", "deepseek", "doubao", "custom"], {"default": "qwen"}),
+                "model": ("STRING", {"default": "qwen-max"}),
+                "api_key": ("STRING", {"multiline": False}),
+                "base_url": ("STRING", {"multiline": False}),
             }
         }
     
@@ -47,12 +53,19 @@ class TextUnderstandingAI(BaseNode):
     RETURN_NAMES = ("text_labels", "key_sentences", "extracted_info")
     FUNCTION = "analyze_text"
     
-    def analyze_text(self, text_data: str, task_type: str):
+    def analyze_text(
+        self,
+        text_data: str,
+        task_type: str,
+        model: Optional[str] = None,
+        provider: Optional[str] = None,
+        api_key: Optional[str] = None,
+        base_url: Optional[str] = None,
+    ):
         """
         文本分析处理
 
-        优先调用千问 Qwen3（如已配置 QWEN_API_KEY），
-        未配置时回退到原有的规则/正则逻辑。
+        优先调用用户指定/后端配置的 LLM，未配置时回退到原有规则逻辑。
         """
         # 默认输出结构
         text_labels: List[str] = []
@@ -60,7 +73,7 @@ class TextUnderstandingAI(BaseNode):
         extracted_info: Dict[str, Any] = {}
 
         # 若未配置 LLM，则使用原来的简单规则逻辑
-        if not has_llm_config():
+        if not has_llm_config(provider):
             if task_type == "classify":
                 # 风险分类
                 risk_words = ["异常", "错误", "违规", "超支", "未授权", "违反"]
@@ -106,11 +119,15 @@ class TextUnderstandingAI(BaseNode):
         )
 
         try:
-            resp = call_qwen_chat(
+            resp = call_chat(
                 messages=[
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_prompt},
-                ]
+                ],
+                model=model or None,
+                provider=provider or None,
+                api_key=api_key or None,
+                base_url=base_url or None,
             )
 
             content = (

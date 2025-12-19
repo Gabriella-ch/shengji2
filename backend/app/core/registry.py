@@ -100,5 +100,5 @@ class NodeRegistry:
 # 单例实例
 node_registry = NodeRegistry()
 
-# 自动扫描 nodes 目录 (暂硬编码，后续改为自动)
-# 暂时创建一个空的 __init__.py 让 Python 识别包
+# 节点注册：通过导入节点模块自动注册
+# 所有节点模块在 app/nodes/__init__.py 中被导入，触发自动注册

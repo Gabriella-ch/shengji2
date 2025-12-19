@@ -31,6 +31,13 @@ export class BaseNode implements Node {
       // Clone arrays to prevent mutation of registry definition and init link props
       this.inputs = (def.inputs || []).map(i => ({ ...i, link: null }));
       this.outputs = (def.outputs || []).map(o => ({ ...o, links: [] }));
+
+      // Apply default property values so widgets have sensible initial state
+      def.properties?.forEach(prop => {
+        if (prop.defaultValue !== undefined) {
+          this.data[prop.name] = prop.defaultValue;
+        }
+      });
     } else {
       this.inputs = [];
       this.outputs = [];

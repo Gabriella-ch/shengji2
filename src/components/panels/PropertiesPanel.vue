@@ -255,6 +255,15 @@ function focusProjectFilePanel() {
             rows="5"
             class="code-input"
           ></textarea>
+
+          <!-- Textarea Input (for WorkflowNote) -->
+          <textarea 
+            v-else-if="prop.type === 'textarea'"
+            v-model="node.data[prop.name]"
+            :placeholder="prop.placeholder"
+            rows="10"
+            class="textarea-input"
+          ></textarea>
         
         </div>
       </div>
@@ -494,6 +503,24 @@ function focusProjectFilePanel() {
         border-radius: 4px;
         font-family: 'Consolas', 'Monaco', monospace;
         font-size: 12px;
+        resize: vertical;
+        
+        &:focus {
+          border-color: #3498db;
+          outline: none;
+        }
+      }
+
+      .textarea-input {
+        width: 100%;
+        background: #1e1e1e;
+        border: 1px solid #444;
+        color: #e0e0e0;
+        padding: 8px;
+        border-radius: 4px;
+        font-family: Arial, sans-serif;
+        font-size: 12px;
+        line-height: 1.5;
         resize: vertical;
         
         &:focus {

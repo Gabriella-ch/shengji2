@@ -191,6 +191,7 @@ def create_default_admin(db: Session):
     user_count = db.query(User).count()
     
     if user_count == 0:
+        # No users yet: create fresh default admin
         admin_user = User(
             username="admin",
             email="admin@example.com",
@@ -199,16 +200,36 @@ def create_default_admin(db: Session):
             is_superuser=True,
             is_active=True
         )
-        
+
         db.add(admin_user)
         db.commit()
         db.refresh(admin_user)
-        
-        logger.warning("default_admin_created",
-                      username="admin",
-                      password="0000",
-                      message="⚠️  CHANGE THIS PASSWORD IMMEDIATELY!")
-        
+
+        logger.warning(
+            "default_admin_created",
+            username="admin",
+            password="0000",
+            message="⚠️  CHANGE THIS PASSWORD IMMEDIATELY!",
+        )
+
         return admin_user
-    
+
+    # If users already exist but we're in DEBUG mode, ensure a usable admin for local dev.
+    # This is mainly to avoid confusion when the default password changed across branches.
+    if settings.DEBUG:
+        admin_user = get_user_by_username(db, "admin")
+        if admin_user:
+            admin_user.hashed_password = get_password_hash("0000")
+            admin_user.is_active = True
+            admin_user.is_superuser = True
+            db.commit()
+            db.refresh(admin_user)
+            logger.warning(
+                "default_admin_reset",
+                username="admin",
+                password="0000",
+                message="Admin password reset to default in DEBUG mode. CHANGE IT AFTER LOGIN!",
+            )
+            return admin_user
+
     return None

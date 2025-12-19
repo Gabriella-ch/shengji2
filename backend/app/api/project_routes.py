@@ -2,6 +2,7 @@ from fastapi import APIRouter, UploadFile, File, HTTPException, BackgroundTasks,
 from fastapi.responses import FileResponse
 from typing import List
 from pydantic import BaseModel
+from datetime import datetime
 import os
 import uuid
 from app.core.project_manager import project_manager, ProjectMetadata, Project
@@ -11,6 +12,8 @@ from app.models.user import User
 import mimetypes
 
 router = APIRouter(prefix="/projects", tags=["projects"])
+
+from app.core.config import settings
 
 
 class CreateProjectRequest(BaseModel):
@@ -48,6 +51,16 @@ async def list_projects(current_user: User = Depends(get_current_user)):
         raise HTTPException(status_code=500, detail=f"Failed to list projects: {str(e)}")
 
 
+@router.get("/storage-path")
+async def get_storage_path(
+    current_user: User = Depends(get_current_user)
+):
+    """获取存储路径配置"""
+    import os
+    storage_path = os.path.abspath(settings.STORAGE_PATH)
+    return {"storage_path": storage_path}
+
+
 @router.get("/{project_id}", response_model=Project)
 async def get_project(
     project_id: str,
@@ -60,6 +73,35 @@ async def get_project(
         raise HTTPException(status_code=404, detail="Project not found")
     
     return project
+
+
+@router.put("/{project_id}")
+async def update_project(
+    project_id: str,
+    request: CreateProjectRequest,
+    current_user: User = Depends(get_current_user)
+):
+    """更新项目信息（名称和描述）"""
+    project = project_manager.get_project(project_id)
+    
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+    
+    # 更新项目元数据
+    project.metadata.name = request.name
+    project.metadata.description = request.description
+    project.metadata.updated_at = datetime.now().isoformat()
+    
+    # 保存更新后的元数据（使用反射访问私有方法，或创建公开方法）
+    metadata_path = os.path.join(
+        project_manager._get_project_dir(project_id), 
+        "metadata.json"
+    )
+    import json
+    with open(metadata_path, "w", encoding="utf-8") as f:
+        json.dump(project.metadata.model_dump(), f, ensure_ascii=False, indent=2)
+    
+    return project.metadata
 
 
 @router.put("/{project_id}/workflow")
@@ -77,92 +119,8 @@ async def save_workflow(
     return {"status": "success", "message": "Workflow saved"}
 
 
-@router.post("/{project_id}/upload")
-async def upload_file(
-    project_id: str,
-    file: UploadFile = File(...),
-    current_user: User = Depends(get_current_user)
-):
-    """
-    上传文件到项目数据目录
-    仅允许 Excel 文件 (.xlsx, .xls)
-    """
-    project = project_manager.get_project(project_id)
-    
-    if not project:
-        raise HTTPException(status_code=404, detail="Project not found")
-    
-    # 安全检查：文件类型
-    allowed_extensions = [".xlsx", ".xls", ".csv"]
-    file_ext = os.path.splitext(file.filename)[1].lower()
-    
-    if file_ext not in allowed_extensions:
-        raise HTTPException(
-            status_code=400, 
-            detail=f"Invalid file type. Allowed: {', '.join(allowed_extensions)}"
-        )
-    
-    # 安全检查：防止路径遍历攻击
-    # 只允许简单的文件名，不允许路径分隔符
-    safe_filename = os.path.basename(file.filename)
-    if safe_filename != file.filename or ".." in file.filename:
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid filename. Path traversal attempt detected."
-        )
-    
-    # 读取文件内容
-    content = await file.read()
-    
-    # 安全检查：MIME类型验证（验证文件实际内容）
-    # 检查文件头部魔数（magic bytes）
-    allowed_mime_types = [
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",  # .xlsx
-        "application/vnd.ms-excel",  # .xls
-        "text/csv",  # .csv
-        "application/zip"  # .xlsx实际上是zip格式
-    ]
-    
-    # 检查文件魔数签名
-    is_valid = False
-    if len(content) > 4:
-        # ZIP signature (xlsx files are actually ZIP archives)
-        if content[:4] == b'PK\x03\x04':
-            is_valid = True
-        # CSV files (check for common CSV patterns)
-        elif file_ext == '.csv':
-            try:
-                # Try to decode as text
-                content.decode('utf-8')
-                is_valid = True
-            except:
-                pass
-        # Old Excel format (.xls) - starts with 0xD0CF11E0A1B11AE1
-        elif content[:8] == b'\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1':
-            is_valid = True
-    
-    if not is_valid:
-        raise HTTPException(
-            status_code=400,
-            detail="File content does not match expected format. Possible malicious file."
-        )
-    
-    # 保存文件
-    data_dir = project_manager.get_data_dir(project_id)
-    file_path = os.path.join(data_dir, safe_filename)
-    
-    try:
-        with open(file_path, "wb") as f:
-            f.write(content)
-        
-        return {
-            "status": "success",
-            "filename": file.filename,
-            "path": file_path,
-            "size": len(content)
-        }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to save file: {str(e)}")
+# 文件上传功能已迁移到 file_routes.py，支持文件夹管理
+# 保留此注释以便向后兼容检查
 
 
 @router.post("/{project_id}/execute")
