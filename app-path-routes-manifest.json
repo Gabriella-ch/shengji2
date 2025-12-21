@@ -1,0 +1,12 @@
+{
+  "/_global-error/page": "/_global-error",
+  "/_not-found/page": "/_not-found",
+  "/favicon.ico/route": "/favicon.ico",
+  "/page": "/",
+  "/projects/[id]/auth/page": "/projects/[id]/auth",
+  "/projects/[id]/dashboard/page": "/projects/[id]/dashboard",
+  "/projects/[id]/files/page": "/projects/[id]/files",
+  "/projects/[id]/report/page": "/projects/[id]/report",
+  "/projects/[id]/workflow/page": "/projects/[id]/workflow",
+  "/projects/page": "/projects"
+}
